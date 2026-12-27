@@ -14,6 +14,11 @@ report/report_*.tex
 report/report_*.pdf
 report/report_*.log
 report/main.pdf
+report/main.tex
+report/board_results.tex
+report/generated_results.tex
+report/board_uart_excerpt.txt
+_report/bao_cao_work/main.pdf
 
 # Local helper / guide files (not pushed to GitHub)
 .vscode/
