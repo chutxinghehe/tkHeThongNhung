@@ -1,0 +1,297 @@
+\chapter{GIẢI PHÁP THIẾT KẾ}\label{ch:giaiphap}
+
+Chương này trình bày quá trình chuyển các cơ sở lý thuyết ở Chương~1 thành các quyết định thiết kế cụ thể, bao gồm: phân tích yêu cầu, xác định kiến trúc hệ thống, thiết kế lõi thống kê, giao diện AXI4-Lite, cơ chế chụp trạng thái, bản đồ thanh ghi và phần mềm điều khiển.
+
+%==============================================================================
+\section{Yêu cầu của hệ thống}
+
+Với đề tài ``Theo dõi giá trị nhỏ nhất, lớn nhất, tổng và số lượng mẫu
+của dòng dữ liệu'', hệ thống được xây dựng có khả năng nhận dữ liệu
+đầu vào và tính toán các giá trị thống kê gồm MIN, MAX, SUM và COUNT.
+
+Trong quá trình thiết kế, các yêu cầu chính được xác định để hệ thống
+hoạt động đúng và thuận tiện cho việc kiểm tra kết quả,
+trình bày trong Bảng~\ref{tab:yeucau}.
+
+\begin{table}[htbp]
+\centering
+\caption{Các yêu cầu đặt ra cho hệ thống}
+\label{tab:yeucau}
+
+\begin{tabularx}{\linewidth}{|l|Y|}
+\hline
+\textbf{STT} & \textbf{Nội dung} \\
+\hline
+
+1 & Hệ thống nhận dữ liệu đầu vào là các số nguyên không dấu
+32 bit. Sau mỗi mẫu dữ liệu, các giá trị MIN, MAX, SUM và COUNT
+được cập nhật tương ứng. \\ \hline
+
+2 & Có chức năng CLEAR để xóa các kết quả thống kê trước đó
+và bắt đầu quá trình tính toán mới. \\ \hline
+
+3 & Cho phép đọc các kết quả thống kê trong khi hệ thống
+vẫn tiếp tục nhận dữ liệu, đồng thời đảm bảo các giá trị
+đọc được không bị sai lệch, đặc biệt đối với dữ liệu 64 bit. \\ \hline
+
+4 & Có các tín hiệu trạng thái để kiểm tra hệ thống đã nhận
+dữ liệu hay chưa (VALID), đồng thời phát hiện trường hợp
+tràn giá trị tổng (SUM\_OVF) và bộ đếm (COUNT\_OVF). \\ \hline
+
+5 & Sử dụng vi xử lý MicroBlaze để điều khiển khối xử lý
+thông qua giao tiếp AXI4-Lite. Người dùng có thể gửi lệnh
+và xem kết quả trên máy tính thông qua UART. \\ \hline
+
+6 & Hệ thống hoạt động với xung nhịp 50\,MHz
+và đáp ứng các yêu cầu về thời gian sau khi triển khai
+trên FPGA. \\ \hline
+
+7 & Hạn chế sử dụng tài nguyên phần cứng của FPGA.
+Khối xử lý được thiết kế không sử dụng DSP
+và không cần bộ nhớ BRAM riêng. \\ \hline
+
+8 & Giao tiếp AXI4-Lite phải thực hiện đúng quá trình
+đọc, ghi dữ liệu, hỗ trợ tín hiệu \texttt{WSTRB}
+và trả về thông báo lỗi khi truy cập không hợp lệ. \\ \hline
+
+9 & Kiểm tra hoạt động của hệ thống thông qua mô phỏng,
+chương trình điều khiển trên MicroBlaze
+và thử nghiệm trực tiếp trên kit FPGA. \\ \hline
+
+\end{tabularx}
+\end{table}
+%==============================================================================
+\section{Kiến trúc hệ thống}
+
+\subsection{Phân chia chức năng giữa phần cứng và phần mềm}
+
+Việc cập nhật MIN, MAX, SUM và COUNT phải được thực hiện sau mỗi mẫu, bao gồm các phép so sánh, phép cộng 64 bit và tăng biến đếm. Nếu các thao tác này được thực hiện bằng chương trình C trên MicroBlaze thì mỗi mẫu cần nhiều chu kỳ lệnh, đồng thời làm tăng tải cho CPU. Do đó, phần tính toán thống kê được xây dựng thành một lõi phần cứng riêng, trong đó cả bốn giá trị được cập nhật song song trong cùng một chu kỳ xung nhịp. MicroBlaze chỉ đảm nhiệm vai trò cấu hình và đọc kết quả.
+
+\subsection{Cấu trúc tổng thể}
+
+Lõi thống kê tiếp nhận mẫu qua cặp tín hiệu \texttt{valid/data}. Để vi xử lý có thể điều khiển lõi và đọc kết quả, lõi được bao bởi một giao diện thanh ghi AXI4-Lite và đóng gói thành IP chuẩn, kết nối với MicroBlaze qua bus AXI. Phần mềm đưa mẫu vào bằng một lệnh ghi và đọc kết quả bằng các lệnh đọc thanh ghi.
+
+Cách tổ chức này có ba ưu điểm. Thứ nhất, tính toán được thực hiện song song với hoạt động của CPU. Thứ hai, giao diện AXI4-Lite là chuẩn phổ biến nên IP dễ tái sử dụng trong các hệ thống khác. Thứ ba, quy trình thiết kế bao gồm đầy đủ các bước từ thiết kế lõi, đóng gói IP đến tích hợp và kiểm chứng trên hệ thống hoàn chỉnh.
+%==============================================================================
+\section{Kiến trúc hệ thống tổng thể}
+
+Hệ thống (Hình~\ref{fig:system}) gồm máy tính nối với kit qua USB; trong FPGA, xung nhịp 100\,MHz được Clocking Wizard chia thành 50\,MHz cấp cho toàn hệ thống; MicroBlaze nối với BRAM qua LMB và với \mm{} cùng UART Lite qua AXI Interconnect.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex]
+  % Outside FPGA (left)
+  \node[box,minimum width=2.3cm,minimum height=1.1cm] (jtag) at (-0.6,2.1) {Máy tính\\(XSDB / JTAG)};
+  \node[box,minimum width=2.3cm,minimum height=1.2cm] (pc) at (-0.6,0.1) {Máy tính\\Terminal COM3\\(115200 8N1)};
+
+  % Inside FPGA - Row 1 (Debug, CPU, BRAM)
+  \node[box,minimum width=2.2cm,minimum height=1.1cm] (mdm) at (4.1,2.1) {MDM\\(JTAG)};
+  \node[amberbox,minimum width=2.5cm,minimum height=1.1cm] (mb) at (8.1,2.1) {\textbf{MicroBlaze}\\(50\,MHz)};
+  \node[box,minimum width=2.5cm,minimum height=1.1cm] (bram) at (12.1,2.1) {BRAM 64\,KiB\\(ILMB/DLMB)};
+
+  % Inside FPGA - Row 2 (UART, AXI Interconnect, minmax_ip)
+  \node[box,minimum width=2.4cm,minimum height=1.15cm] (uart) at (4.1,0.1) {AXI UART Lite\\\footnotesize\texttt{0x4060\_0000}};
+  \node[tealbox,minimum width=2.5cm,minimum height=1.15cm] (ic) at (8.1,0.1) {\textbf{AXI}\\\textbf{Interconnect}};
+  \node[ipbox,minimum width=2.5cm,minimum height=1.15cm] (ip) at (12.1,0.1) {\texttt{minmax\_ip}\\\footnotesize\texttt{0x44A0\_0000}};
+
+  % Inside FPGA - Row 3 (Clock & Reset)
+  \node[box,minimum width=2.9cm,minimum height=1.0cm] (clk) at (6.0,-1.85) {Clocking Wizard\\\footnotesize 100 $\to$ 50\,MHz};
+  \node[box,minimum width=2.9cm,minimum height=1.0cm] (rst) at (10.3,-1.85) {Processor\\System Reset};
+
+  % FPGA boundary
+  \draw[draw=black!60,dashed,line width=0.8pt,rounded corners=3pt]
+    (2.45,-2.7) rectangle (13.75,3.4);
+  \node[font=\footnotesize\bfseries,anchor=north west] at (2.6,3.3) {FPGA Artix-7 (\texttt{xc7a35ticsg324-1L})};
+
+  % External Clock & Reset labels below FPGA
+  \node[font=\footnotesize,align=center] (extclk) at (6.0,-3.35) {Xung nhịp 100\,MHz\\(chân \texttt{E3})};
+  \node[font=\footnotesize,align=center] (extrst) at (10.3,-3.35) {Nút \texttt{CK\_RST}\\(chân \texttt{C2})};
+
+  % Connections - Data/Control Buses
+  \draw[arr,<->] (jtag.east) -- node[above,font=\scriptsize]{USB--JTAG} (mdm.west);
+  \draw[arr,<->] (mdm.east) -- node[above,font=\scriptsize]{Debug} (mb.west);
+  \draw[arr,<->] (mb.east) -- node[above,font=\scriptsize]{LMB} (bram.west);
+
+  \draw[arr,<->] (mb.south) -- node[right,font=\scriptsize]{\texttt{M\_AXI\_DP}} (ic.north);
+  \draw[arr,<->] (ic.west) -- node[above,font=\scriptsize]{AXI4-Lite} (uart.east);
+  \draw[arr,<->] (ic.east) -- node[above,font=\scriptsize]{AXI4-Lite} (ip.west);
+  \draw[arr,<->] (pc.east) -- node[above,font=\scriptsize]{USB--UART} (uart.west);
+
+  % Connections - Clock & Reset
+  \draw[arr] (extclk.north) -- (clk.south);
+  \draw[arr] (extrst.north) -- (rst.south);
+  \draw[darr] (clk.east) -- node[above,font=\scriptsize]{50\,MHz} (rst.west);
+  \draw[darr] (clk.north) -- ++(0,0.45) -| (uart.south);
+  \draw[darr] (rst.north) -- ++(0,0.45) -| (ip.south);
+  \draw[darr] ($(clk.north)+(0,0.45)$) -- ($(rst.north)+(0,0.45)$);
+  \draw[darr] (8.1,-0.9) -- (ic.south);
+  \node[font=\scriptsize,color=teal!70!black,fill=white,inner sep=1.2pt] at (8.15,-1.13) {\texttt{clk 50\,MHz, aresetn}};
+\end{tikzpicture}}
+\caption{Sơ đồ khối tổng thể hệ thống (đường nét đứt phân phối xung 50\,MHz và tín hiệu reset đồng bộ cho MicroBlaze cùng các khối AXI)}\label{fig:system}
+\end{figure}
+
+
+\begin{table}[htbp]
+\centering
+\caption{Bản đồ địa chỉ của MicroBlaze}\label{tab:addr}
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Thành phần} & \textbf{Địa chỉ đầu} & \textbf{Kích thước} & \textbf{Ghi chú} \\ \hline
+BRAM (LMB) & \texttt{0x0000\_0000} & 64\,KiB & lệnh và dữ liệu \\ \hline
+AXI UART Lite & \texttt{0x4060\_0000} & 64\,KiB & console \\ \hline
+\mm{} & \texttt{0x44A0\_0000} & 4\,KiB & thống kê \\ \hline
+\end{tabular}
+\end{table}
+
+%==============================================================================
+\section{Thiết kế mạch theo dõi Min, Max, Tổng và Số mẫu}
+
+\subsection{Dữ liệu đầu vào và kết quả đầu ra}
+
+Mỗi mẫu đầu vào là một số nguyên không dấu 32 bit. Mạch dùng ba thanh ghi 32 bit để lưu giá trị nhỏ nhất (Min), giá trị lớn nhất (Max) và số mẫu. Riêng tổng được lưu trong thanh ghi 64 bit vì tổng của nhiều mẫu có thể vượt quá phạm vi của một số 32 bit.
+
+\subsection{Cách cập nhật kết quả}\label{sec:lore}
+
+Khi nhận mẫu đầu tiên, mạch gán giá trị của mẫu cho cả Min, Max và Tổng, đồng thời đặt số mẫu bằng 1. Một cờ trạng thái cho biết mạch đã nhận mẫu hay chưa. Nhờ đó, mạch vẫn ghi nhận đúng mẫu đầu tiên ngay cả khi giá trị của mẫu bằng 0.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\small,align=center}]
+\node[draw] (a) at (0,0) {Có yêu cầu xóa?};
+\node[draw] (b) at (0,-1.4) {Có mẫu hợp lệ?};
+\node[draw] (c) at (0,-2.8) {Là mẫu đầu tiên?};
+\node[draw] (d) at (0,-4.2) {Cập nhật bốn kết quả};
+\node[draw] (e) at (5,0) {Xóa kết quả và các cờ};
+\node[draw] (f) at (5,-1.4) {Giữ nguyên kết quả};
+\node[draw] (g) at (5,-2.8) {Khởi tạo từ mẫu đầu};
+\draw[->] (a)--node[left]{Không}(b);
+\draw[->] (b)--node[left]{Có}(c);
+\draw[->] (c)--node[left]{Không}(d);
+\draw[->] (a)--node[above]{Có}(e);
+\draw[->] (b)--node[above]{Không}(f);
+\draw[->] (c)--node[above]{Có}(g);
+\end{tikzpicture}
+\caption{Xử lý dữ liệu tại mỗi cạnh lên của xung nhịp}\label{fig:flowcore}
+\end{figure}
+
+Từ mẫu thứ hai, mạch thực hiện đồng thời bốn phép xử lý như Hình~\ref{fig:datapath}. Nếu mẫu mới nằm trong khoảng từ Min đến Max, chỉ tổng và số mẫu cần được tính lại.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\small}]
+\node[draw] (x) at (0,0) {Mẫu mới $x$};
+\foreach \y/\t in {1.5/{Min mới $=\min(\mathrm{Min},x)$},0.5/{Max mới $=\max(\mathrm{Max},x)$},-0.5/{Tổng mới $=$ Tổng $+x$},-1.5/{Số mẫu mới $=$ Số mẫu $+1$}}{
+\node[draw,minimum width=5.5cm] (out) at (6,\y) {\t};
+\draw[->] (x.east) -- (2,0) |- (out.west);
+}
+\end{tikzpicture}
+\caption{Bốn phép xử lý khi nhận thêm một mẫu hợp lệ}\label{fig:datapath}
+\end{figure}
+
+Nếu tổng hoặc số mẫu vượt quá khả năng lưu trữ của thanh ghi, mạch bật cờ báo tràn tương ứng. Các cờ này được giữ cho đến khi xóa kết quả hoặc đặt lại mạch. Nếu lệnh xóa và mẫu mới đến cùng lúc, mạch ưu tiên xóa và bỏ qua mẫu đó.
+
+\section{Ghi mẫu và đọc kết quả qua AXI4-Lite}
+
+\subsection{Ghi mẫu từ MicroBlaze}
+
+MicroBlaze gửi địa chỉ thanh ghi và giá trị mẫu qua hai kênh riêng. Hai thông tin này có thể đến cùng lúc hoặc ở hai chu kỳ khác nhau. Mạch lưu phần đến trước và chỉ ghi mẫu một lần khi đã nhận đủ cả địa chỉ và dữ liệu.
+
+\begin{figure}[htbp]
+\centering
+\fbox{Nhận đủ địa chỉ và dữ liệu} $\longrightarrow$
+\fbox{Ghi một mẫu} $\longrightarrow$ \fbox{Phản hồi}
+\caption{Trình tự ghi một mẫu hợp lệ}\label{fig:wrfsm}
+\end{figure}
+
+Mỗi mẫu gồm 4 byte. Nếu chỉ ghi từ 1 đến 3 byte, mạch báo lỗi và giữ nguyên kết quả. Nếu không có byte nào được chọn, mạch bỏ qua lần ghi đó. Trong khi chờ MicroBlaze nhận phản hồi, mạch chưa nhận lần ghi tiếp theo để tránh đếm trùng mẫu.
+
+\subsection{Chốt và đọc kết quả}\label{sec:snapshot}
+
+Mỗi lần đọc qua AXI4-Lite chỉ truyền được 32 bit nên MicroBlaze phải đọc tổng 64 bit làm hai lần. Nếu mạch nhận thêm mẫu giữa hai lần đọc, phần thấp và phần cao có thể thuộc hai tổng khác nhau.
+
+Để tránh sai lệch, MicroBlaze gửi lệnh chốt trước khi đọc. Mạch sao chép đồng thời bốn kết quả và các cờ trạng thái vào bộ thanh ghi đệm. Các giá trị trong bộ đệm được giữ nguyên cho đến lần chốt tiếp theo hoặc khi xóa kết quả.
+
+\begin{figure}[htbp]
+\centering
+\fbox{Kết quả hiện tại} $\xrightarrow{\text{Chốt}}$
+\fbox{Thanh ghi đệm} $\xrightarrow{\text{Đọc}}$ \fbox{MicroBlaze}
+\caption{Cách lưu kết quả tại cùng một thời điểm}\label{fig:snapshot}
+\end{figure}
+
+\subsection{Các thanh ghi sử dụng trong mạch}
+
+Địa chỉ của mỗi thanh ghi bằng địa chỉ cơ sở \texttt{0x44A00000} cộng với độ lệch trong Bảng~\ref{tab:regmap}. Ví dụ, để gửi một mẫu, MicroBlaze ghi dữ liệu vào địa chỉ \texttt{0x44A00008}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Chức năng của các thanh ghi}\label{tab:regmap}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Độ lệch} & \textbf{Thao tác} & \textbf{Chức năng} \\
+\hline
+\texttt{0x00} & Ghi & Xóa kết quả (bit 0) hoặc chốt kết quả (bit 1) \\ \hline
+\texttt{0x04} & Đọc & Kiểm tra trạng thái hiện tại \\ \hline
+\texttt{0x08} & Ghi & Nhập một mẫu 32 bit \\ \hline
+\texttt{0x10} & Đọc & Giá trị nhỏ nhất \\ \hline
+\texttt{0x14} & Đọc & Giá trị lớn nhất \\ \hline
+\texttt{0x18} & Đọc & 32 bit thấp của tổng \\ \hline
+\texttt{0x1C} & Đọc & 32 bit cao của tổng \\ \hline
+\texttt{0x20} & Đọc & Số mẫu đã nhận \\ \hline
+\texttt{0x24} & Đọc & Trạng thái tại thời điểm chốt \\ \hline
+\texttt{0x28} & Đọc & Mã nhận dạng và phiên bản của mạch \\ \hline
+\end{tabular}
+\end{table}
+
+Trong hai thanh ghi trạng thái, bit 0 cho biết mạch đã nhận mẫu hay chưa. Bit 1 báo tràn tổng và bit 2 báo tràn số mẫu. Nếu nhận đồng thời lệnh xóa và lệnh chốt, mạch xóa cả kết quả hiện tại và dữ liệu trong bộ đệm.
+
+\section{Chương trình điều khiển trên MicroBlaze}
+
+Người dùng nhập lệnh trên máy tính qua cổng UART. Chương trình kiểm tra lệnh, truy cập các thanh ghi của mạch và gửi kết quả về máy tính. Giá trị mẫu có thể nhập ở hệ thập phân hoặc hệ thập lục phân với tiền tố \texttt{0x}. Chương trình từ chối số âm, số lớn hơn $2^{32}-1$ và dữ liệu sai định dạng.
+
+\begin{figure}[htbp]
+\centering\small
+\fbox{Nhận lệnh} $\rightarrow$ \fbox{Kiểm tra dữ liệu}
+$\rightarrow$ \fbox{Đọc hoặc ghi thanh ghi} $\rightarrow$ \fbox{Trả kết quả}
+\caption{Trình tự xử lý lệnh trên MicroBlaze}\label{fig:swlayers}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Các lệnh điều khiển qua UART}\label{tab:cmd}
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Lệnh} & \textbf{Chức năng} \\
+\hline
+\texttt{add 10} & Thêm mẫu có giá trị 10 và hiển thị kết quả mới \\ \hline
+\texttt{show} & Chốt và hiển thị bốn kết quả cùng các cờ trạng thái \\ \hline
+\texttt{clear} & Xóa kết quả để bắt đầu một dãy mẫu mới \\ \hline
+\texttt{test} & Chạy chương trình tự kiểm tra rồi xóa kết quả \\ \hline
+\texttt{help} & Hiển thị hướng dẫn sử dụng \\ \hline
+\end{tabular}
+\end{table}
+
+Ví dụ, sau khi xóa kết quả và nhập lần lượt các mẫu $10, 20, 5, 8, 30$, lệnh \texttt{show} cần hiển thị Min bằng 5, Max bằng 30, Tổng bằng 73 và Số mẫu bằng 5.
+
+\section{Phương pháp kiểm tra}
+
+Chương trình tự kiểm tra trên MicroBlaze sử dụng dãy ví dụ trên và một dãy gồm 1024 mẫu. Dãy thứ hai có cả giá trị 0, giá trị lớn nhất của số nguyên không dấu 32 bit, các mẫu lặp lại và các mẫu giả ngẫu nhiên. Sau mỗi lần ghi, chương trình so sánh kết quả của mạch với kết quả tính bằng phần mềm.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các trường hợp cần kiểm tra}\label{tab:vplan}
+\begin{tabular}{|p{0.31\linewidth}|p{0.62\linewidth}|}
+\hline
+\textbf{Nội dung} & \textbf{Cách kiểm tra} \\
+\hline
+Mẫu đầu và mẫu lặp & Đối chiếu cả bốn kết quả sau từng mẫu với giá trị tính bằng Python. \\ \hline
+Xóa dữ liệu & Kiểm tra kết quả và các cờ sau khi xóa, sau đó nhập lại mẫu đầu tiên. \\ \hline
+Tràn số & Giảm số bit của thanh ghi khi mô phỏng để kiểm tra thời điểm bật và xóa cờ tràn. \\ \hline
+Ghi mẫu & Thay đổi thứ tự nhận địa chỉ và dữ liệu, trì hoãn phản hồi và thử ghi thiếu byte. \\ \hline
+Đọc tổng & Ghi thêm mẫu giữa hai lần đọc và kiểm tra tổng có giữ đúng giá trị đã chốt hay không. \\ \hline
+Nhập lệnh & Thử lệnh hợp lệ, số âm, số vượt giới hạn và chuỗi sai định dạng trên máy tính. \\ \hline
+Triển khai trên FPGA & Kiểm tra thời gian, tài nguyên và quy tắc thiết kế trong Vivado, sau đó thử các lệnh UART trên kit Arty A7-35T. \\ \hline
+\end{tabular}
+\end{table}
+
+

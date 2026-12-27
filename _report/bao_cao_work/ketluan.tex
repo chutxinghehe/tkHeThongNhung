@@ -1,0 +1,24 @@
+\chapter*{KẾT LUẬN}
+\addcontentsline{toc}{chapter}{KẾT LUẬN}
+
+\paragraph{Kết quả đạt được.}
+Đề tài đã hoàn thành chu trình thiết kế hệ thống nhúng trên FPGA cho bài toán theo dõi MIN, MAX, tổng và số mẫu của dòng dữ liệu:
+\begin{itemize}
+  \item Thiết kế lõi \mmcore{} cập nhật bốn đại lượng song song trong một chu kỳ xung nhịp, xử lý đúng mẫu đầu tiên nhờ cờ \texttt{valid}, ưu tiên CLEAR và có cờ tràn dính cho SUM 64 bit và COUNT 32 bit.
+  \item Thiết kế giao diện AXI4-Lite \mm{} với bản đồ thanh ghi rõ ràng, xử lý lệch kênh AW/W, \texttt{WSTRB}, phản hồi \texttt{SLVERR}, và cơ chế chụp trạng thái giúp đọc nhất quán giá trị 64 bit trên bus 32 bit; đóng gói thành IP chuẩn Vivado.
+  \item Tích hợp hệ thống MicroBlaze--BRAM--UART Lite--\mm{}; viết chương trình C ba tầng (driver, phân tích lệnh, ứng dụng) điều khiển qua UART kèm self-test.
+  \item Kiểm chứng nhiều lớp: mô phỏng lõi (1.405 vector Python, 33 mẫu lõi thu nhỏ, tràn đủ độ rộng gán trước biên), mô phỏng AXI (1.405 vector, 8.594 đọc/kiểm tra, 2.902 ghi, 20 bắt tay liên tiếp), kiểm thử phần mềm trên máy tính (20 ca, 6.168 đọc, 2.063 ghi, 1.028 snapshot), và chạy trên kit Arty A7-35T (250/250 phép kiểm tra qua hai cách nạp).
+  \item Kết quả triển khai: toàn hệ thống 1.522 LUT, 1.740 FF, 16 BRAM tile, 0 DSP; IP tự thiết kế 171 LUT, 410 FF; WNS toàn hệ thống +10,876\,ns (miền 50\,MHz: +11,233\,ns), WHS +0,025\,ns; DRC 0 vi phạm. Lưu ý rằng lõi \mmcore{} xử lý được 1 mẫu/chu kỳ (50 triệu mẫu/giây ở 50\,MHz), trong khi giao diện AXI4-Lite đạt tối đa khoảng 25 triệu mẫu/giây (2 chu kỳ/mẫu) và thông lượng nạp thực tế qua UART bị giới hạn bởi baud rate 115200 (khoảng 11.520 byte/s) cùng chi phí phần mềm.
+\end{itemize}
+
+
+
+\paragraph{Hướng phát triển.}
+\begin{enumerate}
+  \item Bổ sung nhận mẫu trực tiếp qua giao diện AXI4-Stream để lõi theo dõi luồng dữ liệu thật (ADC, cảm biến) không qua CPU, và dùng DMA đẩy dữ liệu vào lõi.
+  \item Hỗ trợ số có dấu, số thực dấu phẩy động hoặc độ rộng dữ liệu cấu hình được; thêm giá trị trung bình, phương sai (thuật toán Welford) trên phần cứng.
+  \item Thêm ngắt khi tràn hoặc khi đạt ngưỡng MIN/MAX; thêm thanh ghi thời gian (timestamp) cho mẫu cực trị.
+  \item Đo công suất và so sánh thời gian xử lý giữa phần mềm thuần và IP để đánh giá định lượng; thử nghiệm tự khởi động từ QSPI Flash sau khi cấp nguồn lại.
+  \item Tích hợp ILA/VIO để quan sát tín hiệu bên trong khi chạy trên chip.
+\end{enumerate}
+\clearpage

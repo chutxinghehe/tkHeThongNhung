@@ -1,0 +1,191 @@
+% !TEX program = xelatex
+% ============================================================================
+% Bao cao cuoi ky - De tai: Theo doi MIN, MAX, TONG, SO MAU cua dong du lieu
+% IP minmax_ip (AXI4-Lite) + MicroBlaze tren FPGA Arty A7-35T
+% Bien dich: XeLaTeX (chay 2 lan de cap nhat muc luc / tham chieu)
+%   xelatex main.tex ; xelatex main.tex
+% Hinh anh lay tu thu muc ../figures, ../figures_v2 (anh chup man hinh thuc te)
+% Hinh con thieu duoc danh dau bang khung "THIEU ANH" - xem MISSING_FIGURES.md
+% ============================================================================
+\documentclass[12pt,a4paper]{report}
+
+% ---------- Font & ngon ngu ----------
+\usepackage{fontspec}
+\IfFontExistsTF{TeX Gyre Termes}{%
+  \setmainfont{TeX Gyre Termes}%
+  \setsansfont{TeX Gyre Heros}%
+  \setmonofont{Inconsolata}[Scale=0.9]%
+}{%
+  \setmainfont{Times New Roman}%
+  \setsansfont{Arial}%
+  \setmonofont{Consolas}[Scale=0.9]%
+}
+\usepackage[vietnamese]{babel}
+
+% ---------- Kho giay ----------
+\usepackage[left=30mm,right=20mm,top=25mm,bottom=25mm,headheight=15pt]{geometry}
+\usepackage{setspace}
+\setstretch{1.15}
+
+% ---------- Goi chuc nang ----------
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black,
+  pdftitle={Theo doi MIN, MAX, TONG, SO MAU cua dong du lieu},pdfauthor={Khuong Xuan Tuan}]{hyperref}
+
+% ---------- Mau ----------
+\definecolor{Accent}{HTML}{1B365D}
+\definecolor{SoftBlue}{HTML}{EAF1FB}
+\definecolor{SoftTeal}{HTML}{E8F6F3}
+\definecolor{SoftAmber}{HTML}{FFF6DD}
+\definecolor{CodeBg}{HTML}{F7F7F4}
+\definecolor{CodeCmt}{HTML}{5B6B7C}
+\definecolor{CodeKw}{HTML}{1D4ED8}
+\definecolor{MissBg}{HTML}{FFF1F0}
+\definecolor{MissLine}{HTML}{C0392B}
+
+% ---------- Ten muc tieng Viet ----------
+\renewcommand{\contentsname}{MỤC LỤC}
+\renewcommand{\listfigurename}{DANH MỤC HÌNH VẼ}
+\renewcommand{\listtablename}{DANH MỤC BẢNG BIỂU}
+\renewcommand{\bibname}{TÀI LIỆU THAM KHẢO}
+\renewcommand{\lstlistingname}{Mã nguồn}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\chaptername}{Chương}
+\renewcommand{\appendixname}{Phụ lục}
+
+% ---------- Dinh dang chuong/muc ----------
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\color{Accent}}
+  {\Large\MakeUppercase{\chaptername}\ \thechapter}{8pt}{\Large\MakeUppercase}
+\titlespacing*{\chapter}{0pt}{-10pt}{22pt}
+\titleformat{\section}{\normalfont\large\bfseries\color{Accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries\itshape}{\thesubsubsection}{0.6em}{}
+
+\setlength{\parindent}{1.0cm}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\emergencystretch}{3em}
+
+% ---------- Dau trang / chan trang ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Báo cáo cuối kỳ -- Thiết kế hệ thống nhúng}
+\fancyhead[R]{\small \nouppercase{\leftmark}}
+\fancyfoot[C]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Ma nguon ----------
+\lstdefinestyle{clean}{
+  backgroundcolor=\color{CodeBg}, basicstyle=\ttfamily\footnotesize,
+  breaklines=true, frame=single, rulecolor=\color{black!20},
+  columns=fullflexible, showstringspaces=false, numbers=left,
+  numberstyle=\tiny\color{CodeCmt}, numbersep=6pt, tabsize=2,
+  keywordstyle=\color{CodeKw}\bfseries, commentstyle=\color{CodeCmt}\itshape,
+  xleftmargin=14pt, aboveskip=6pt, belowskip=6pt}
+\lstdefinelanguage{Verilog2}{
+  morekeywords={module,endmodule,input,output,inout,wire,reg,parameter,assign,always,
+    begin,end,if,else,posedge,negedge,case,endcase,default},
+  morecomment=[l]{//}, morecomment=[s]{/*}{*/}}
+\lstset{style=clean}
+
+% ---------- Tien ich ----------
+\newcommand{\sig}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\mm}{\texttt{minmax\_ip}}
+\newcommand{\mmcore}{\texttt{minmax\_core}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Khung danh dau anh con thieu (anh se bo sung sau)
+\newcommand{\anhthieu}[3]{%  {label}{caption}{ghi chu can chup}
+  \begin{figure}[htbp]\centering
+  \fcolorbox{MissLine}{MissBg}{\parbox[c][3.4cm][c]{0.86\linewidth}{\centering
+    {\bfseries\color{MissLine}[THIẾU ẢNH -- BỔ SUNG SAU]}\\[4pt]\small #3}}
+  \caption{#2}\label{#1}
+  \end{figure}}
+
+% Dong thoi dung hinh thuc te
+\newcommand{\anh}[4]{%  {file}{rong}{caption}{label}
+  \begin{figure}[htbp]\centering
+  \includegraphics[width=#2\linewidth]{#1}
+  \caption{#3}\label{#4}
+  \end{figure}}
+
+\graphicspath{{figures/}}
+
+% ---------- Kieu TikZ ----------
+\tikzset{
+  box/.style={draw=Accent,line width=0.7pt,rounded corners=2pt,fill=white,align=center,
+    minimum height=9mm,font=\small,inner sep=4pt},
+  ipbox/.style={draw=Accent,line width=1.1pt,rounded corners=2pt,fill=SoftBlue,align=center,
+    minimum height=10mm,font=\small\bfseries,inner sep=4pt},
+  tealbox/.style={draw=teal!70!black,line width=0.8pt,rounded corners=2pt,fill=SoftTeal,
+    align=center,minimum height=9mm,font=\small,inner sep=4pt},
+  amberbox/.style={draw=orange!70!black,line width=0.8pt,rounded corners=2pt,fill=SoftAmber,
+    align=center,minimum height=9mm,font=\small,inner sep=4pt},
+  decision/.style={diamond,draw=Accent,fill=SoftAmber,aspect=2.4,align=center,
+    font=\footnotesize,inner sep=1pt},
+  term/.style={draw=Accent,rounded corners=8pt,fill=SoftBlue,align=center,minimum height=7mm,
+    font=\small\bfseries},
+  arr/.style={-{Latex[length=2.1mm,width=1.4mm]},line width=0.75pt,color=Accent},
+  darr/.style={-{Latex[length=2mm,width=1.3mm]},dashed,line width=0.7pt,color=teal!70!black}
+}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+\input{bia}
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+
+\input{loicamon}
+
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+\input{tuviettat}
+
+\pagenumbering{arabic}
+\input{modau}
+\input{chuong1}
+\input{chuong2}
+\input{chuong3}
+\input{ketluan}
+
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{TÀI LIỆU THAM KHẢO}
+\bibitem{axi} Arm Ltd., \textit{AMBA AXI and ACE Protocol Specification (AXI3, AXI4, AXI4-Lite, ACE and ACE-Lite)}, Arm IHI 0022.
+\bibitem{mb} AMD (Xilinx), \textit{MicroBlaze Processor Reference Guide}, UG984.
+\bibitem{ipi} AMD (Xilinx), \textit{Vivado Design Suite User Guide: Designing IP Subsystems Using IP Integrator}, UG994.
+\bibitem{a7} AMD (Xilinx), \textit{7 Series FPGAs Data Sheet: Overview}, DS180.
+\bibitem{uartlite} AMD (Xilinx), \textit{AXI UART Lite v2.0 LogiCORE IP Product Guide}, PG142.
+\bibitem{arty} Digilent Inc., \textit{Arty A7 Reference Manual}.
+\bibitem{vivado} AMD (Xilinx), \textit{Vivado Design Suite User Guide: Synthesis / Implementation / Timing Closure}, UG901, UG904, UG906.
+\bibitem{wolf} Wayne Wolf, \textit{FPGA-Based System Design}, Prentice Hall, 2004.
+\bibitem{harris} Sarah L. Harris, David Harris, \textit{Digital Design and Computer Architecture}, Morgan Kaufmann.
+\bibitem{knuth} Donald E. Knuth, \textit{The Art of Computer Programming, Vol. 2: Seminumerical Algorithms} (phần số học modulo và thống kê trực tuyến).
+\end{thebibliography}
+
+\end{document}

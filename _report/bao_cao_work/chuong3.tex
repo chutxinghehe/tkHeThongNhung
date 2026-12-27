@@ -1,0 +1,474 @@
+\chapter{THIẾT KẾ VÀ TRIỂN KHAI SẢN PHẨM}
+\label{ch:trienkhai}
+
+Chương này trình bày quá trình thiết kế mạch theo dõi Min, Max, Tổng và Số mẫu trên FPGA bằng phần mềm Vivado. Mạch được tích hợp với vi xử lý MicroBlaze và điều khiển bằng chương trình C trên Vitis. Sau khi thiết kế và mô phỏng, hệ thống được triển khai trên kit Arty A7-35T để kiểm tra hoạt động thực tế.
+
+%==============================================================================
+\section{Công cụ và thiết bị sử dụng}
+
+Các phần mềm và thiết bị được sử dụng trong quá trình thực hiện đề tài được trình bày trong Bảng~\ref{tab:tools}.
+
+\begin{table}[htbp]
+\centering
+\caption{Công cụ và thiết bị sử dụng}
+\label{tab:tools}
+\begin{tabularx}{\linewidth}{|l|Y|}
+\hline
+\textbf{Công cụ, thiết bị} & \textbf{Chức năng} \\
+\hline
+Vivado 2025.2 & Thiết kế, mô phỏng và tổng hợp mạch FPGA \\ \hline
+Vitis 2025.2 & Lập trình C cho vi xử lý MicroBlaze \\ \hline
+Arty A7-35T & Kit FPGA dùng để triển khai thiết kế \\ \hline
+Windows & Hệ điều hành sử dụng \\ \hline
+UART & Trao đổi dữ liệu giữa kit FPGA và máy tính \\ \hline
+\end{tabularx}
+\end{table}
+
+%==============================================================================
+\section{Thiết kế mạch trên Vivado}
+
+\subsection{Mạch theo dõi Min, Max, Tổng và Số mẫu}
+
+Mạch được thiết kế bằng ngôn ngữ Verilog. Mỗi khi nhận được một mẫu dữ liệu hợp lệ, mạch thực hiện đồng thời các công việc sau:
+
+\begin{itemize}
+  \item So sánh mẫu mới với giá trị nhỏ nhất đã lưu.
+  \item So sánh mẫu mới với giá trị lớn nhất đã lưu.
+  \item Cộng giá trị của mẫu mới vào tổng.
+  \item Tăng số mẫu đã nhận lên một đơn vị.
+\end{itemize}
+
+Khi có yêu cầu đặt lại hoặc xóa dữ liệu, toàn bộ kết quả và các cờ trạng thái được đưa về 0. Mẫu đầu vào có độ rộng 32 bit, còn giá trị tổng được lưu bằng 64 bit để hạn chế hiện tượng tràn số khi nhận nhiều mẫu. Đoạn mã cập nhật các giá trị thống kê được trình bày trong Mã nguồn~\ref{lst:core}.
+
+\begin{lstlisting}[
+language=Verilog2,
+caption={Mã Verilog cập nhật Min, Max, Tổng và Số mẫu},
+label={lst:core}]
+wire [SUM_WIDTH:0] next_sum =
+    {1'b0,sum_value} + {{(SUM_WIDTH+1-DATA_WIDTH){1'b0}},sample_data};
+
+always @(posedge clk) begin
+  if (!resetn || clear) begin
+    min_value <= 0;
+    max_value <= 0;
+    sum_value <= 0;
+    count_value <= 0;
+    valid <= 0;
+    sum_overflow <= 0;
+    count_overflow <= 0;
+  end else if (sample_valid) begin
+    if (!valid) begin
+      min_value <= sample_data;
+      max_value <= sample_data;
+    end else begin
+      if (sample_data < min_value)
+        min_value <= sample_data;
+
+      if (sample_data > max_value)
+        max_value <= sample_data;
+    end
+    sum_value <= next_sum[SUM_WIDTH-1:0];
+    count_value <= count_value + 1'b1;
+    valid <= 1;
+
+    sum_overflow <= sum_overflow | next_sum[SUM_WIDTH];
+    count_overflow <= count_overflow | (&count_value);
+  end
+end
+\end{lstlisting}
+
+Ở mẫu đầu tiên, mạch gán giá trị của mẫu cho cả Min và Max. Từ mẫu thứ hai, Min và Max được cập nhật dựa trên kết quả so sánh với mẫu mới. Tổng và số mẫu được cập nhật sau mỗi lần nhận dữ liệu hợp lệ.
+
+\subsection{Giao tiếp giữa mạch và MicroBlaze}
+
+Mạch xử lý được kết nối với vi xử lý MicroBlaze thông qua giao tiếp AXI4-Lite. MicroBlaze thực hiện ba thao tác chính:
+
+\begin{itemize}
+  \item Ghi mẫu dữ liệu vào mạch.
+  \item Xóa kết quả để bắt đầu một dãy dữ liệu mới.
+  \item Chốt và đọc các kết quả đã tính toán.
+\end{itemize}
+
+Do giá trị tổng có độ rộng 64 bit, việc đọc tổng cần thực hiện qua hai lần truy cập 32 bit. Để đảm bảo kết quả chính xác, mạch sao chép đồng thời cả bốn giá trị cùng trạng thái vào bộ thanh ghi đệm trước khi MicroBlaze thực hiện đọc. Đoạn mã xử lý ghi và chốt kết quả được trình bày trong Mã nguồn~\ref{lst:ip}.
+
+\begin{lstlisting}[
+language=Verilog2,
+caption={Mã Verilog điều khiển ghi và chốt kết quả},
+label={lst:ip}]
+wire commit_write =
+    aw_pending && w_pending && !s_axi_bvalid;
+
+wire clear =
+    commit_write && awaddr == 6'h00 && wstrb[0] && wdata[0];
+
+wire snapshot =
+    commit_write && awaddr == 6'h00 && wstrb[0] && wdata[1];
+
+wire sample =
+    commit_write && awaddr == 6'h08 && wstrb == 4'hf;
+
+assign s_axi_awready =
+    s_axi_aresetn && !aw_pending && !s_axi_bvalid;
+
+assign s_axi_wready =
+    s_axi_aresetn && !w_pending && !s_axi_bvalid;
+
+// Trong khoi always dong bo
+if (clear) begin
+  snap_min <= 0;
+  snap_max <= 0;
+  snap_sum <= 0;
+  snap_count <= 0;
+  snap_status <= 0;
+end else if (snapshot) begin
+  snap_min <= live_min;
+  snap_max <= live_max;
+  snap_sum <= live_sum;
+  snap_count <= live_count;
+  snap_status <= live_status;
+end
+\end{lstlisting}
+
+Khi nhận đồng thời lệnh xóa và lệnh chốt kết quả, mạch ưu tiên xóa cả kết quả hiện tại lẫn dữ liệu trong bộ thanh ghi đệm.
+
+\subsection{Gán chân tín hiệu trên FPGA}
+
+Các chân tín hiệu của hệ thống được khai báo trong tệp ràng buộc XDC phù hợp với kit Arty A7-35T, như thể hiện trong Bảng~\ref{tab:pins}.
+
+\begin{table}[htbp]
+\centering
+\caption{Các chân tín hiệu sử dụng trên FPGA}
+\label{tab:pins}
+\begin{tabularx}{\linewidth}{|l|l|Y|}
+\hline
+\textbf{Tín hiệu} & \textbf{Chân FPGA} & \textbf{Chức năng} \\
+\hline
+Clock & E3 & Xung nhịp đầu vào 100\,MHz \\ \hline
+Reset & C2 & Đặt lại hệ thống \\ \hline
+UART RX & A9 & Nhận dữ liệu UART \\ \hline
+UART TX & D10 & Truyền dữ liệu UART \\ \hline
+\end{tabularx}
+\end{table}
+
+%==============================================================================
+\section{Mô phỏng hoạt động của mạch}
+
+\subsection{Các trường hợp mô phỏng}
+
+Quá trình mô phỏng được thực hiện bằng công cụ XSim tích hợp trong Vivado. Testbench cung cấp các mẫu dữ liệu đầu vào và kiểm tra sự thay đổi của Min, Max, Tổng và Số mẫu. Các trường hợp mô phỏng bao gồm:
+
+\begin{itemize}
+  \item Nhận mẫu dữ liệu đầu tiên.
+  \item Nhận các mẫu có giá trị tăng dần.
+  \item Nhận các mẫu có giá trị giảm dần.
+  \item Nhận các mẫu có giá trị bằng nhau.
+  \item Nhận mẫu có giá trị bằng 0.
+  \item Nhận mẫu có giá trị lớn nhất của số 32 bit không dấu.
+  \item Xóa kết quả trong quá trình nhận dữ liệu.
+  \item Kiểm tra hiện tượng tràn tổng và tràn số mẫu.
+\end{itemize}
+
+\subsection{Mô phỏng với dãy dữ liệu cụ thể}
+
+Xét dãy dữ liệu đầu vào gồm năm mẫu lần lượt là $10, 20, 5, 8$ và $30$. Kết quả mong đợi sau mỗi lần nhận mẫu được trình bày trong Bảng~\ref{tab:sim_expected}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả mong đợi khi mô phỏng mạch}
+\label{tab:sim_expected}
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+\textbf{Lần nhận} & \textbf{Giá trị mẫu} & \textbf{Min} & \textbf{Max} & \textbf{Tổng} & \textbf{Số mẫu} \\
+\hline
+1 & 10 & 10 & 10 & 10 & 1 \\ \hline
+2 & 20 & 10 & 20 & 30 & 2 \\ \hline
+3 & 5  & 5  & 20 & 35 & 3 \\ \hline
+4 & 8  & 5  & 20 & 43 & 4 \\ \hline
+5 & 30 & 5  & 30 & 73 & 5 \\ \hline
+\end{tabular}
+\end{table}
+
+Sau khi nhận đủ năm mẫu, kết quả cần đạt được là:
+
+\begin{itemize}
+  \item Giá trị nhỏ nhất: 5.
+  \item Giá trị lớn nhất: 30.
+  \item Tổng: 73.
+  \item Số mẫu: 5.
+\end{itemize}
+
+Các giá trị này được sử dụng để đối chiếu với dạng sóng mô phỏng trên Vivado.
+
+\subsection{Mô phỏng hiện tượng tràn số}
+
+Để kiểm tra hiện tượng tràn số mà không cần mô phỏng hàng tỷ mẫu, mạch được mô phỏng với các thanh ghi có độ rộng nhỏ hơn. Khi tổng hoặc số mẫu vượt quá giá trị lớn nhất mà thanh ghi có thể lưu trữ, cờ báo tràn tương ứng phải được bật. Cờ báo tràn được giữ nguyên cho đến khi có yêu cầu xóa hoặc đặt lại mạch.
+
+\subsection{Kết quả mô phỏng}
+
+Quá trình mô phỏng trên Vivado cho kết quả đúng với toàn bộ các trường hợp kiểm tra. Theo nhật ký mô phỏng (\texttt{results/sim\_core/simulation.log}), \texttt{tb\_core.sv} đã kiểm tra ví dụ cơ bản ($10, 20, 5, 8, 30$ cho \texttt{MIN=5, MAX=30, SUM=73, COUNT=5}), đối chiếu \textbf{1.405 vector} sinh từ Python, chạy \textbf{33 mẫu} trên lõi thu nhỏ để kiểm tra tràn, và kiểm tra tràn đủ độ rộng bằng cách gán trạng thái trước biên trong mô phỏng (\texttt{full\_width\_seeded\_wrap=PASS}), kết thúc với thông báo \texttt{CORE\_PASS}.
+
+Hình~\ref{fig:corevars} chụp cửa sổ dạng sóng ở cuối quá trình mô phỏng \texttt{tb\_core} (mốc \texttt{56.711,619\,ns}), thể hiện đồng thời hai phép kiểm tra: (1) kết quả sau khi gán trạng thái trước biên tràn của lõi đủ độ rộng (\texttt{mn=3}, \texttt{mx=0xFFFFFFFF}, \texttt{n=0} $\to$ \texttt{1}, \texttt{s=0} $\to$ \texttt{6}, hai cờ \texttt{so=1}, \texttt{co=1} được giữ nguyên); và (2) giai đoạn đầu của lõi thu nhỏ (\texttt{small\_dut}) khi nạp liên tiếp mẫu \texttt{0xFF} (\texttt{255}) từ mẫu thứ 1 đến mẫu thứ 14 (\texttt{ss=0x0FF..0xDF2}, \texttt{sn=1..e}, hai cờ \texttt{sso=0}, \texttt{sco=0}), kèm các biến theo dõi của testbench (\texttt{k=0x57d} tương ứng 1.405 vector, biến lặp \texttt{j}).
+
+\anh{tb_core_overflow_vars.png}{0.95}
+{Cửa sổ dạng sóng cuối mô phỏng \texttt{tb\_core}: lõi đủ độ rộng sau tràn và 14 mẫu đầu của lõi thu nhỏ}
+{fig:corevars}
+
+Hình~\ref{fig:corewave} phóng to cùng khoảng thời gian của Hình~\ref{fig:corevars}, tập trung vào các tín hiệu của hai lõi. Với lõi thu nhỏ (dữ liệu 8 bit, tổng 12 bit, bộ đếm 4 bit) nạp liên tục mẫu 255, dạng sóng hiển thị đến mẫu thứ 14 (\texttt{sn=e}, \texttt{ss=df2}), trong đó Min và Max giữ nguyên \texttt{ff} (255). Điểm tràn của lõi thu nhỏ diễn ra ngay sau khung hình này và được testbench tự động kiểm tra qua đủ 33 mẫu: bộ đếm đạt giá trị 15 ở mẫu thứ 15, \textbf{quay về 0 tại mẫu thứ 16} đồng thời cờ tràn số mẫu (\texttt{COUNT\_OVF}) lên mức 1, và cờ tràn tổng (\texttt{SUM\_OVF}) lên mức 1 tại mẫu thứ 17. Hai cờ này giữ nguyên cho đến khi có yêu cầu xóa hoặc đặt lại mạch.
+
+\anh{xsim_core_dut_crop.png}{1.0}
+{Cận cảnh tín hiệu của lõi đủ độ rộng và lõi thu nhỏ tại mốc \texttt{56.711,619\,ns} trong XSim}
+{fig:corewave}
+
+Kết quả mô phỏng cho thấy lõi thống kê theo dõi đúng bốn đại lượng của dòng dữ liệu, xử lý đúng mẫu đầu tiên sau khi xóa và phát hiện được hiện tượng tràn.
+
+%==============================================================================
+\section{Mô phỏng giao tiếp với MicroBlaze}
+
+\subsection{Nội dung kiểm tra}
+
+Testbench \texttt{tb\_axi.sv} mô phỏng phía MicroBlaze để kiểm tra toàn bộ các thanh ghi của \mm{}. Các dãy mẫu gồm ví dụ cơ bản, mẫu biên ($0$ và \texttt{0xFFFFFFFF}), mẫu lặp và dãy ngẫu nhiên được đưa vào mạch bằng các thao tác ghi dữ liệu qua AXI4-Lite. Sau mỗi lần ghi, testbench gửi lệnh chốt kết quả, đọc lại các thanh ghi và so sánh với giá trị tính sẵn. Toàn bộ các lần kiểm tra đều khớp.
+
+Ngoài các thao tác đọc ghi thông thường, testbench còn kiểm tra thêm một số tình huống sau:
+
+\begin{itemize}
+  \item Địa chỉ (kênh AW) và dữ liệu (kênh W) đến lệch chu kỳ hoặc đến cùng lúc.
+  \item Bên nhận giữ tín hiệu \texttt{BREADY} ở mức thấp để trì hoãn phản hồi nhưng mạch không đếm trùng mẫu.
+  \item Ghi mẫu không đủ 32 bit (\texttt{WSTRB} khác \texttt{1111} và \texttt{0000}) phải báo lỗi \texttt{SLVERR} và giữ nguyên kết quả.
+  \item Ghi vào thanh ghi chỉ đọc, đọc địa chỉ không hợp lệ hoặc đọc thanh ghi dữ liệu phải báo lỗi \texttt{SLVERR}.
+  \item Gửi nhiều thao tác ghi liên tiếp khi giữ \texttt{VALID} ở mức cao để kiểm tra bắt tay giữa hai phía.
+  \item Ghi thêm mẫu mới giữa hai lần đọc \texttt{SUM\_LO} và \texttt{SUM\_HI} để kiểm tra tổng 64 bit vẫn giữ đúng giá trị đã chốt.
+\end{itemize}
+
+\subsection{Quan sát dạng sóng mô phỏng}
+
+Theo nhật ký mô phỏng (\texttt{results/sim\_axi/simulation.log}), \texttt{tb\_axi.sv} vượt qua ví dụ cơ bản (\texttt{MIN=5 MAX=30 SUM=73 COUNT=5 PASS}) và kết thúc ở \texttt{1.099.780\,ns} với thông báo \texttt{AXI\_PASS}: \textbf{1.405 vector Python}, \textbf{8.594 lần đọc}, \textbf{2.902 lần ghi}, \textbf{8.594 phép đối chiếu} và \textbf{20 lần bắt tay ghi liên tiếp}.
+
+Hình~\ref{fig:axihs} là ảnh chụp cửa sổ Vivado khi chạy mô phỏng \texttt{tb\_axi} tại mốc \texttt{1.097.488,169\,ns} (pha ghi liên tiếp 20 mẫu). Trong đoạn dạng sóng này, các tín hiệu \texttt{awvalid}, \texttt{wvalid} và \texttt{bready} giữ ở mức cao liên tục, còn \texttt{awready}, \texttt{wready} và \texttt{bvalid} lên cao xen kẽ theo từng chu kỳ (mỗi giao dịch ghi hoàn tất trong 2 chu kỳ xung nhịp, đúng với thiết kế một giao dịch chờ). Giá trị \texttt{wdata=7}, \texttt{wstrb=f} và \texttt{awaddr=0x008} cho thấy đang ghi một mẫu mới vào thanh ghi dữ liệu.
+
+\anh{tb_axi_handshake.png}{1.0}
+{Cửa sổ Vivado mô phỏng \texttt{tb\_axi} trong pha ghi liên tiếp (mốc \texttt{1.097.488,169\,ns})}
+{fig:axihs}
+
+Hình~\ref{fig:axihs2} phóng to các tín hiệu bắt tay và các bộ đếm của testbench tại cùng thời điểm. Tại con trỏ này (ngay trước lệnh \texttt{snapcheck} cuối), hai bộ đếm \texttt{checks} và \texttt{reads} cùng bằng \texttt{0x2186} (8.582), còn \texttt{writes} bằng \texttt{0x0b53} (2.899), cho thấy mỗi lần đọc dữ liệu đều đã được đối chiếu đầy đủ.
+
+\anh{xsim_axi_handshake_crop.png}{1.0}
+{Các tín hiệu bắt tay AXI4-Lite và bộ đếm \texttt{checks}, \texttt{writes}, \texttt{reads} trong XSim}
+{fig:axihs2}
+
+Phần dưới của cửa sổ dạng sóng trong Hình~\ref{fig:axictr} hiển thị các giá trị mong đợi còn lưu lại sau vòng lặp 1.405 vector (\texttt{k=0x57d}, \texttt{em}, \texttt{ex}, \texttt{en}, \texttt{es}) cùng ba bộ đếm bắt tay của pha ghi liên tiếp: \texttt{ac} và \texttt{wc} tăng từ \texttt{2} lên \texttt{d} (13), trong khi \texttt{bc} tăng chậm hơn một chu kỳ từ \texttt{1} lên \texttt{c} (12).
+
+\anh{xsim_axi_counters_crop.png}{1.0}
+{Các biến vòng lặp vector và bộ đếm bắt tay \texttt{ac}, \texttt{wc}, \texttt{bc} trong cửa sổ XSim}
+{fig:axictr}
+
+%==============================================================================
+\section{Kiểm tra chương trình C trên máy tính}
+
+Trước khi nạp lên kit FPGA, hai tệp \texttt{minmax.c} (truy cập thanh ghi) và \texttt{parse.c} (đọc và tách lệnh) được biên dịch bằng GCC trên máy tính cùng tệp kiểm tra \texttt{test\_software.c}. Hai hàm giả lập \texttt{mock\_write} và \texttt{mock\_read} đóng vai trò thay cho thanh ghi của \mm{} theo bản đồ ở Bảng~\ref{tab:regmap}.
+
+Các trường hợp được kiểm tra trên máy tính gồm:
+
+\begin{itemize}
+  \item Đọc lệnh hợp lệ, lệnh sai cú pháp và dòng nhập thừa ký tự.
+  \item Chấp nhận hai giá trị biên $0$ và $4294967295$; từ chối số âm và số $4294967296$.
+  \item Trình tự ghi mẫu, chốt kết quả và đọc lại Min, Max, Tổng, Số mẫu.
+  \item Hàm tự kiểm tra (\texttt{self-test}) với các mẫu biên và mẫu ngẫu nhiên.
+\end{itemize}
+
+Theo nhật ký \texttt{results/software\_tests.log}, chương trình kiểm tra trên máy tính (\emph{host mock}, chưa chạy trên FPGA) kết thúc với kết quả \texttt{SOFTWARE\_PASS}: \textbf{20 ca kiểm thử}, \textbf{6.168 lần đọc driver}, \textbf{2.063 lần ghi driver} và \textbf{1.028 lần chốt kết quả} (\emph{snapshot}). Nhờ kiểm tra trước trên máy tính, phần lớn lỗi xử lý chuỗi và logic phần mềm đã được loại bỏ trước khi chạy trên board thật.
+
+%==============================================================================
+\section{Đóng gói IP và ghép nối hệ thống}
+
+\subsection{Đóng gói IP}
+
+Hai tệp Verilog (\texttt{minmax\_core.v} và \texttt{minmax\_ip.v}) được đóng gói bằng Vivado IP Packager thành khối IP \mm{} phiên bản 1.0. Giao diện \texttt{s\_axi} dùng chuẩn AXI4-Lite slave (địa chỉ 12 bit, dữ liệu 32 bit), nối với xung nhịp \texttt{s\_axi\_aclk} và tín hiệu đặt lại \texttt{s\_axi\_aresetn}. Bước kiểm tra gói IP không báo lỗi và mã nguồn bên trong trùng với mã nguồn gốc. Giao diện đã nhận diện trong IP Packager được chụp ở Hình~\ref{fig:ippack}.
+
+\anh{ip_pack.png}{0.95}
+{Cửa sổ Vivado IP Packager của \mm{} (tab Ports and Interfaces)}
+{fig:ippack}
+
+\subsection{Ghép nối trong Block Design}
+
+Hệ thống trên FPGA được ghép nối trong Vivado IP Integrator gồm: MicroBlaze, bộ nhớ BRAM 64\,KiB (kèm \texttt{lmb\_bram\_if\_cntlr}), AXI Interconnect, AXI UART Lite, \texttt{minmax\_ip\_0}, Clocking Wizard, Processor System Reset và MDM.
+
+Sau khi ghép nối, bước \emph{Validate Design} chạy đạt không có lỗi. Sơ đồ khối của hệ thống được trình bày ở Hình~\ref{fig:bd}. Trong tab Address Editor (Hình~\ref{fig:addr}), khối \mm{} được gán vùng địa chỉ 4\,KiB tại \texttt{0x44A0\_0000}, đúng như đã thiết kế ở Bảng~\ref{tab:addr}.
+
+\anh{block_design.png}{1.0}
+{Sơ đồ Block Design của hệ thống \texttt{minmax\_system} trong Vivado IP Integrator}
+{fig:bd}
+
+\anh{address_editor.png}{0.95}
+{Address Editor hiển thị bản đồ địa chỉ của hệ thống}
+{fig:addr}
+
+%==============================================================================
+\section{Tổng hợp và kết quả triển khai}
+
+\subsection{Tài nguyên sử dụng}
+
+Số liệu tài nguyên sau khi định tuyến được trích từ hai báo cáo \texttt{utilization.rpt} và \texttt{utilization\_hierarchical.rpt}, tổng hợp trong Bảng~\ref{tab:util}.
+
+\begin{table}[htbp]
+\centering
+\caption{Tài nguyên sử dụng sau triển khai trên \texttt{xc7a35t}}
+\label{tab:util}
+\begin{tabularx}{\linewidth}{|l|r|r|r|Y|}
+\hline
+\textbf{Phạm vi} & \textbf{LUT} & \textbf{FF} & \textbf{BRAM tile} & \textbf{DSP} \\
+\hline
+Toàn hệ thống & 1.522 (7,32\%) & 1.740 (4,18\%) & 16 (32\%) & 0 \\ \hline
+IP \mm{} & 171 & 410 & 0 & 0 \\ \hline
+Lõi \mmcore{} (theo hierarchy) & 90 & 163 & 0 & 0 \\ \hline
+\end{tabularx}
+\end{table}
+
+Phần lớn tài nguyên nằm ở MicroBlaze, UART Lite, AXI Interconnect và bộ nhớ BRAM. Khối IP tự thiết kế chỉ chiếm 171 LUT, 410 FF, không dùng BRAM và không dùng DSP, đáp ứng yêu cầu 7 ở Bảng~\ref{tab:yeucau}. Số FF của IP lớn hơn số FF của lõi do có thêm các thanh ghi đệm (tổng cộng 160 bit để lưu kết quả đã chốt) và các thanh ghi phục vụ giao tiếp AXI4-Lite. Bảng tài nguyên trên giao diện Vivado được chụp ở Hình~\ref{fig:utilgui}.
+
+\anh{vivado_utilization.png}{0.95}
+{Bảng Utilization của hệ thống \texttt{minmax\_system} sau bước Implementation}
+{fig:utilgui}
+
+\subsection{Kết quả phân tích thời gian}
+
+Kết quả phân tích thời gian sau khi định tuyến (từ tệp \texttt{timing.rpt}) được ghi trong Bảng~\ref{tab:timing}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả phân tích thời gian sau triển khai}
+\label{tab:timing}
+\begin{tabularx}{\linewidth}{|l|r|r|Y|}
+\hline
+\textbf{Chỉ tiêu} & \textbf{Giá trị} & \textbf{Số đường lỗi} & \textbf{Ghi chú} \\
+\hline
+WNS toàn thiết kế & +10,876\,ns & 0 / 5.761 & Đường thuộc khối debug MDM \\ \hline
+WNS miền 50\,MHz (\texttt{clk\_out1}) & +11,233\,ns & 0 / 5.493 & Xung nhịp chính của hệ thống \\ \hline
+WHS toàn thiết kế & +0,025\,ns & 0 / 5.761 & \texttt{max\_value\_reg[22]} $\to$ \texttt{snap\_max\_reg[22]} \\ \hline
+TNS / THS & 0 / 0 & 0 & Không có vi phạm thời gian \\ \hline
+\end{tabularx}
+\end{table}
+
+Cần phân biệt rõ hai chỉ số WNS trong báo cáo \texttt{timing.rpt}: giá trị WNS \textbf{toàn hệ thống} là \textbf{+10,876\,ns} (0/5.761 đường lỗi), bị giới hạn bởi miền xung nhịp debug \texttt{MDM UPDATE} 30\,MHz (46 endpoint; miền \texttt{MDM DRCK} 30\,MHz đạt WNS +13,553\,ns trên 222 endpoint). Riêng \textbf{miền xung nhịp hệ thống 50\,MHz} (\texttt{clk\_out1\_system\_clk\_wiz\_0\_0}, chu kỳ 20\,ns, 5.493 endpoint) đạt WNS \textbf{+11,233\,ns}, tức đường trễ dài nhất xấp xỉ 8,767\,ns nên còn nhiều dư thời gian. Do đó, ở tần số 50\,MHz, phép cộng 64 bit và phép so sánh 32 bit chưa cần chia thêm tầng pipeline. Giá trị WHS khá sát (+0,025\,ns) nhưng vẫn không âm, nằm ở đường chép thẳng từ \texttt{max\_value} sang thanh ghi đệm \texttt{snap\_max}. Ngoài ra, độ rộng xung nhỏ nhất đạt \texttt{WPWS = 3,000\,ns} (\texttt{TPWS = 0}, 0/2.026 đường lỗi). Báo cáo thời gian trên Vivado được chụp ở Hình~\ref{fig:timinggui}.
+
+\anh{vivado_timing.png}{0.95}
+{Báo cáo Design Timing Summary trong Vivado}
+{fig:timinggui}
+
+\subsection{Kiểm tra DRC, CDC và các cảnh báo}
+
+Báo cáo DRC không có vi phạm (0 vi phạm). Báo cáo CDC chỉ có 11 mục CDC-3 ở mức thông tin trên các đường đã có mạch đồng bộ. Báo cáo methodology còn hai cảnh báo là \texttt{LUTAR-1} (trong khối MDM) và \texttt{TIMING-9}; hai cảnh báo này không ảnh hưởng đến hoạt động của \mm{}. Các chân UART và nút reset là tín hiệu bất đồng bộ nên đã được khai báo \texttt{false path} trong tệp XDC.
+
+%==============================================================================
+\section{Biên dịch chương trình trên Vitis}
+
+Sau khi xuất tệp phần cứng XSA kèm bitstream từ Vivado, phần mềm Vitis 2025.2 được dùng để tạo platform \emph{standalone} cho MicroBlaze và biên dịch ứng dụng \texttt{minmax\_demo} thành tệp ELF32. Dung lượng các vùng nhớ của chương trình như sau:
+
+\begin{itemize}
+  \item Vùng mã lệnh (\texttt{text}): 18.748 byte.
+  \item Vùng dữ liệu đã khởi tạo (\texttt{data}): 96 byte.
+  \item Vùng dữ liệu chưa khởi tạo, stack và heap (\texttt{bss}): 12.644 byte.
+  \item Tổng cộng: 31.488 byte, nằm gọn trong 64\,KiB BRAM.
+\end{itemize}
+
+Chương trình có thể được nạp lên kit theo hai cách: (1) dùng \texttt{updatemem} ghép tệp ELF vào bitstream để tạo \texttt{minmax\_demo.bit}; hoặc (2) nạp \texttt{minmax\_system.bit} qua JTAG rồi tải tệp ELF bằng XSDB. Màn hình biên dịch thành công trên Vitis được thể hiện ở Hình~\ref{fig:vitis}.
+
+\anh{vitis_build.png}{0.95}
+{Cửa sổ Vitis hiển thị ứng dụng \texttt{minmax\_demo} biên dịch thành công}
+{fig:vitis}
+
+%==============================================================================
+\section{Chạy thử trên kit Arty A7-35T}
+
+\subsection{Chuẩn bị và kết nối}
+
+Kit Arty A7-35T nối với máy tính qua một cáp micro-USB dùng chung cho cả JTAG và UART. Trên Windows, cổng UART nhận ở \texttt{COM3} với tốc độ 115200 baud, định dạng 8N1 và không điều khiển luồng.
+
+Cả hai cách nạp ở Mục~3.8 đều được thử trên kit. Khi khởi động, MicroBlaze in dòng chào, đọc thanh ghi \texttt{ID\_VERSION} để xác nhận đúng mã \texttt{0x4D4D0100}, sau đó chờ lệnh từ người dùng.
+
+\subsection{Thử nghiệm với dãy mẫu cơ bản}
+
+Các lệnh được gõ lần lượt qua terminal UART gồm: \texttt{clear}, \texttt{add 10}, \texttt{add 20}, \texttt{add 5}, \texttt{add 8}, \texttt{add 30}, \texttt{show} và \texttt{test}. Sau năm mẫu này, kết quả mong đợi là Min bằng 5, Max bằng 30, Tổng bằng 73, Số mẫu bằng 5, cờ \texttt{VALID} bằng 1 và hai cờ tràn bằng 0.
+
+Hình~\ref{fig:uart1} chụp cửa sổ terminal UART khi chạy dãy lệnh trên. Sau mỗi lệnh \texttt{add}, kết quả cập nhật đúng từng bước: Min giảm từ 10 xuống 5 ở mẫu thứ ba, Max tăng lên 20 rồi 30, Tổng tăng theo thứ tự $10 \to 30 \to 35 \to 43 \to 73$ và Số mẫu tăng từ 1 đến 5. Lệnh \texttt{show} cũng trả về \texttt{5/30/73/5}.
+
+\anh{board_example_crop.png}{0.80}
+{Terminal UART khi chạy dãy mẫu cơ bản (\texttt{clear}, \texttt{add} 10, 20, 5, 8, 30 và \texttt{show})}
+{fig:uart1}
+
+Hình~\ref{fig:uart2} là kết quả khi gõ lệnh \texttt{test} ngay sau đó. Chương trình tự kiểm tra với các mẫu biên và mẫu ngẫu nhiên rồi in thông báo \texttt{SELFTEST PASS (statistics cleared)}.
+
+\anh{board_selftest_crop.png}{0.78}
+{Terminal UART khi chạy lệnh tự kiểm tra \texttt{test}}
+{fig:uart2}
+
+\subsection{Thử nghiệm giá trị lớn và lệnh sai}
+
+Hình~\ref{fig:uart3} kiểm tra trường hợp vượt giới hạn 32 bit của tổng. Khi nhập giá trị \texttt{0xFFFFFFFF} hai lần, mạch trả về \texttt{SUM=8589934590} (bằng $2\times(2^{32}-1)$) và cờ \texttt{SUM\_OVF=0}. Điều này cho thấy phần cao của thanh ghi tổng 64 bit (\texttt{SUM\_HI}) được đọc đúng.
+
+Các lệnh nhập sai miền như \texttt{add -1} và \texttt{add 4294967296} đều bị từ chối kèm thông báo lỗi, kết quả thống kê giữ nguyên (lệnh \texttt{show} sau đó vẫn hiện \texttt{COUNT=2}).
+
+\anh{board_sum64_crop.png}{0.84}
+{Terminal UART khi thử hai mẫu \texttt{0xFFFFFFFF} và các giá trị ngoài miền}
+{fig:uart3}
+
+\subsection{Tổng hợp kết quả chạy trên kit}
+
+Theo biên bản kiểm thử (\texttt{results/board\_results.md}), cả hai cách nạp đều đạt \textbf{250/250 phép kiểm tra trên kit Arty A7-35T} (lượt BIT+ELF: \textbf{125/125 PASS}; lượt bitstream đã ghép ELF: \textbf{125/125 PASS}). Mỗi lượt chạy ba lần \texttt{self-test} firmware, mỗi lần gửi \textbf{1.024 mẫu} biên/ngẫu nhiên kèm ví dụ bắt buộc vào IP rồi đối chiếu bằng C; JTAG đọc trực tiếp thanh ghi tại \texttt{0x44A00028} thu được mã \texttt{0x4D4D0100}.
+
+Trong lần nạp đầu tiên bằng XSDB, script báo lỗi \emph{Already stopped} khi dừng CPU. Sau khi sửa script để chấp nhận trạng thái này và kiểm tra cờ \texttt{PROGRAMMED} trước khi gửi lệnh, cả hai cách nạp đều chạy ổn định mà không phải sửa RTL hay mã C. Kết quả chung của toàn bộ quá trình kiểm tra được tóm tắt trong Bảng~\ref{tab:allresults}.
+
+\begin{table}[htbp]
+\centering
+\caption{Tóm tắt kết quả thiết kế và kiểm tra}
+\label{tab:allresults}
+\begin{tabularx}{\linewidth}{|l|l|Y|}
+\hline
+\textbf{Bước thực hiện} & \textbf{Kết quả} & \textbf{Ghi chú} \\
+\hline
+Mô phỏng lõi & Đạt & 1.405 vector Python, 33 mẫu lõi thu nhỏ, tràn đủ độ rộng (gán trước biên) \\ \hline
+Mô phỏng AXI4-Lite & Đạt & 1.405 vector; 8.594 đọc/kiểm tra, 2.902 ghi, 20 bắt tay liên tiếp \\ \hline
+Kiểm tra mã C trên máy tính & Đạt & 20 ca; 6.168 đọc, 2.063 ghi, 1.028 snapshot (\emph{host mock}) \\ \hline
+Block Design & Đạt & Validate không lỗi; vùng nhớ \texttt{0x44A0\_0000} (4\,KiB) \\ \hline
+Tổng hợp và triển khai & Đạt & DRC 0 vi phạm; WNS toàn HT +10,876\,ns (50\,MHz: +11,233\,ns); WHS +0,025\,ns \\ \hline
+Biên dịch Vitis & Đạt & Tệp ELF32 MicroBlaze, tổng cộng 31.488 byte \\ \hline
+Chạy trên kit Arty A7-35T & Đạt & 250/250 phép kiểm tra (2 lượt $\times$ 125); \texttt{ID=0x4D4D0100} \\ \hline
+\end{tabularx}
+\end{table}
+
+%==============================================================================
+\section{Nhận xét và hạn chế}
+
+\subsection{Đối chiếu với yêu cầu ban đầu}
+
+Bảng~\ref{tab:trace} đối chiếu kết quả đạt được với 9 yêu cầu đã nêu ở Bảng~\ref{tab:yeucau} (Chương~2).
+
+\begin{table}[htbp]
+\centering
+\caption{Đối chiếu kết quả với các yêu cầu ban đầu}
+\label{tab:trace}
+\begin{tabularx}{\linewidth}{|l|Y|l|}
+\hline
+\textbf{STT} & \textbf{Minh chứng} & \textbf{Trạng thái} \\
+\hline
+1 & Mô phỏng lõi; chạy UART với dãy 10, 20, 5, 8, 30 (Hình~\ref{fig:uart1}) & Đạt \\ \hline
+2 & Mô phỏng lõi; lệnh \texttt{clear} trên kit FPGA (Hình~\ref{fig:uart1}, Hình~\ref{fig:uart2}) & Đạt \\ \hline
+3 & Mô phỏng chốt kết quả; thử hai mẫu \texttt{0xFFFFFFFF} trên kit (Hình~\ref{fig:uart3}) & Đạt \\ \hline
+4 & Mô phỏng lõi thu nhỏ (Hình~\ref{fig:corewave}); hiển thị cờ trạng thái trên UART & Đạt \\ \hline
+5 & Mô phỏng AXI; ghép nối MicroBlaze và chạy UART trên Arty A7-35T & Đạt \\ \hline
+6 & Báo cáo thời gian (Bảng~\ref{tab:timing}: WNS miền 50\,MHz +11,233\,ns; WNS toàn hệ thống +10,876\,ns; WHS +0,025\,ns) & Đạt \\ \hline
+7 & Báo cáo tài nguyên (Bảng~\ref{tab:util}: 171 LUT, 410 FF, 0 BRAM, 0 DSP) & Đạt \\ \hline
+8 & Testbench kiểm tra ghi thiếu byte, báo lỗi \texttt{SLVERR}, giữ \texttt{BREADY} thấp và lệch AW/W & Đạt \\ \hline
+9 & Tổng hợp toàn bộ các bước kiểm tra trong Bảng~\ref{tab:allresults} & Đạt \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Hạn chế còn tồn tại}
+
+\begin{itemize}
+  \item Trường hợp tràn tổng 64 bit và tràn bộ đếm 32 bit mới chỉ được kiểm tra bằng mô phỏng (lõi thu nhỏ và gán trạng thái trước biên), chưa thử trực tiếp trên kit vì cần nạp hơn $2^{32}$ mẫu liên tục.
+  \item Trường hợp ghi thiếu byte (\texttt{WSTRB} khác \texttt{1111}/\texttt{0000}) mới chỉ được kiểm tra bằng mô phỏng \texttt{tb\_axi.sv}, chưa thử trực tiếp trên kit vì driver C hiện dùng thao tác ghi từ 32 bit (\texttt{Xil\_Out32}) và chưa có lệnh UART cho phép phát giao dịch ghi từng byte.
+  \item Cần phân biệt tốc độ xử lý của lõi với tốc độ thực tế của toàn hệ thống: bản thân lõi \mmcore{} nhận và cập nhật được 1 mẫu mỗi chu kỳ xung nhịp (tối đa 50 triệu mẫu/giây ở 50\,MHz); qua giao diện AXI4-Lite một giao dịch chờ của \mm{}, mỗi lần ghi cần tối thiểu 2 chu kỳ xung nhịp (tối đa khoảng 25 triệu mẫu/giây); còn khi điều khiển thực tế qua UART 115200 baud (8N1, lý thuyết khoảng 11.520 byte/s) kèm chi phí phần mềm phân tích chuỗi trên MicroBlaze, thông lượng nạp mẫu thấp hơn rất nhiều.
+  \item Chưa đo công suất tiêu thụ và chưa so sánh thời gian chạy giữa chương trình C thuần với IP phần cứng nên chưa có số liệu về mức tăng tốc.
+  \item Thiết kế hiện giả định chỉ có một chương trình điều khiển việc chốt và đọc; nếu sau này thêm ngắt hoặc bộ xử lý khác thì cần bổ sung cơ chế đồng bộ.
+\end{itemize}
+\clearpage

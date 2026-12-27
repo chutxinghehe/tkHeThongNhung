@@ -1,0 +1,360 @@
+% XeLaTeX-compatible; offline build uses Tectonic (XeTeX engine).
+% Supplied templates are PDF-only. This source reconstructs their visual style.
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Consolas}[Scale=0.85]
+\usepackage[vietnamese]{babel}
+\usepackage[left=25mm,right=22mm,top=24mm,bottom=25mm]{geometry}
+\usepackage{graphicx,booktabs,longtable,tabularx,array,float,amsmath,fancyhdr,xcolor}
+\usepackage{listings,tikz,hyperref,bookmark,etoolbox}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\hypersetup{hidelinks,pdftitle={Đề 51: Thiết kế IP minmax trên FPGA Arty A7-35T},pdfauthor={Khương Xuân Tuân}}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\thesection.\arabic{subsection}}
+\renewcommand{\contentsname}{Mục lục}
+\renewcommand{\listfigurename}{Danh mục hình}
+\renewcommand{\listtablename}{Danh mục bảng}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\renewcommand{\lstlistingname}{Mã nguồn}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\headheight}{30pt}
+\makeatletter
+\patchcmd{\l@section}{1.5em}{2.5em}{}{}
+\renewcommand*\l@subsection{\@dottedtocline{2}{1.5em}{3.3em}}
+\makeatother
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Báo cáo đồ án IP minmax}
+\fancyhead[R]{\small Học viện Kỹ thuật Mật mã}
+\fancyfoot[R]{\small Trang \thepage}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\file}[1]{\nolinkurl{#1}}
+\newcommand{\pending}[1]{\textbf{[#1]}}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,columns=fullflexible,showstringspaces=false,numbers=left,numberstyle=\tiny,numbersep=5pt,tabsize=4}
+\tikzset{block/.style={draw,rounded corners=2pt,fill=blue!5,align=center,minimum height=11mm,text width=31mm,font=\small},arrow/.style={-{Latex[length=2mm]},thick}}
+\begin{document}
+\hypersetup{pageanchor=false}
+\begin{titlepage}\centering
+{\Large HỌC VIỆN KỸ THUẬT MẬT MÃ\par}\vspace{1.0cm}
+{\large KHOA ĐIỆN TỬ VI MẠCH\par}\vspace{.35cm}
+BỘ MÔN ĐIỆN TỬ MÁY TÍNH\par\vspace{.45cm}
+\includegraphics[width=4.3cm]{figures/logo.png}\par\vspace{1.3cm}
+\rule{\linewidth}{.7pt}\par\vspace{.5cm}
+{\LARGE\bfseries Báo cáo đồ án\par}\vspace{.5cm}
+{\Large\bfseries Đề 51: Thiết kế IP minmax\par}
+\vspace{.25cm}{\large\bfseries trên FPGA Arty A7-35T\par}\vspace{.5cm}
+\rule{\linewidth}{.7pt}\par\vspace{.35cm}
+\textbf{Môn học: \pending{CẦN ĐIỀN TÊN MÔN HỌC}}\par\vspace{.6cm}
+\begin{minipage}[t]{.48\linewidth}\centering\textit{Sinh viên thực hiện:}\\Khương Xuân Tuân\\MSSV: DT070247\\Lớp đăng ký: L02\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}\centering\textit{Giảng viên hướng dẫn:}\\\pending{CẦN XÁC NHẬN}\end{minipage}
+\vfill Ngày 12 tháng 12 năm 2026
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\section*{Tóm tắt}\addcontentsline{toc}{section}{Tóm tắt}
+Đồ án thiết kế custom IP \texttt{minmax\_ip} để theo dõi giá trị nhỏ nhất, lớn nhất, tổng và số mẫu của một dòng số nguyên không dấu 32 bit. Lõi tính toán được viết bằng Verilog, tách khỏi giao tiếp AXI4-Lite. IP tích hợp với MicroBlaze, BRAM và UARTLite trên Arty A7-35T; chương trình C nhận lệnh từ terminal và thao tác thanh ghi qua MMIO.
+
+Các điểm được xử lý rõ gồm mẫu đầu tiên, trạng thái rỗng, giao dịch AW/W độc lập, backpressure, byte strobe, tràn số và đọc nhất quán SUM 64 bit bằng snapshot. Kiểm thử sử dụng XSim 2025.2 với 1.405 mẫu tham chiếu Python, các ca giao thức có assertion và kiểm tra driver/parser C trên host. Bằng chứng tổng hợp, route, timing và build phần mềm được trích từ các tệp thực tế của dự án trong phần kết quả.
+
+\textbf{Phạm vi xác nhận:} phát triển, kiểm chứng ngoại tuyến và chạy kit thật ngày 12/12/2026. JTAG nhận Arty A7-35T; UART COM3 trả đúng ví dụ bắt buộc và self-test. Hai phương pháp nạp BIT+ELF riêng và bitstream ghép ELF đều đạt 125/125 phép kiểm tra, tổng 250/250. Báo cáo có transcript thật và ba ảnh xuất trực tiếp từ cửa sổ terminal UART đang hoạt động. Chưa thực hiện power-cycle, reset vật lý hoặc tự boot từ QSPI.
+
+Thông tin sinh viên lấy từ dòng đề 51 trong workbook đăng ký. Tên môn học và giảng viên hiện tại cần bổ sung. Mẫu ban đầu chỉ có PDF; báo cáo này tái dựng hình thức bìa, font Times, khổ A4, header/footer và đánh số La Mã, không khẳng định khôi phục chính xác mã nguồn template.
+\tableofcontents\listoffigures\listoftables
+\clearpage
+\section{Tổng quan đề tài}\label{sec:intro}
+\subsection{Bài toán và mục tiêu}
+Trong hệ thống đo lường và xử lý dữ liệu, nhiều ứng dụng chỉ cần những đại lượng tóm tắt thay vì lưu toàn bộ mẫu: cực tiểu để nhận biết mức thấp nhất, cực đại để nhận biết đỉnh, tổng để tính tích lũy và số mẫu để theo dõi lượng dữ liệu đã nhận. Xử lý trực tiếp trong logic FPGA cho phép cập nhật các đại lượng này đồng thời tại cạnh clock.
+
+Theo bảng đăng ký được cung cấp, đề 51 có tên \texttt{minmax\_ip}, chức năng ``Theo dõi min, max, tổng, số mẫu của dòng dữ liệu'', thuộc nhóm xử lý tín hiệu số. Đồ án tập trung vào IP tự thiết kế và quy trình tích hợp hệ thống có thể tái tạo. Không thêm ADC, cảm biến, DDR3 hoặc thuật toán trung bình ngoài yêu cầu.
+
+Các mục tiêu cụ thể là thiết kế RTL đúng, kiểm thử tự động, đóng gói IP, xây dựng hệ thống MicroBlaze trên Vivado 2025.2, tạo ứng dụng C trên Vitis 2025.2, xuất các tệp nạp và chuẩn bị hướng dẫn demo cho người mới sử dụng FPGA.
+
+\subsection{Nguồn yêu cầu và phạm vi}
+Workbook đăng ký xác định chức năng đề tài. PDF hướng dẫn môn học yêu cầu thực hiện trên FPGA, dùng mô phỏng và LaTeX, font Times, đánh số mục La Mã, có minh chứng và bảng phân công Excel~\cite{course}. PDF báo cáo SPI Flash chỉ làm mẫu hình thức; các số liệu, hình kit, transcript và kết luận Flash không được chuyển sang kết quả minmax.
+
+Các bài thực hành tuần về ILA/VIO, bộ đếm Gray và Barrel Shifter trong hướng dẫn là đầu việc riêng của môn học. Báo cáo minmax không thay thế hoặc tự xác nhận hoàn thành các bài này. Bảng phân công mới ghi nhận đợt phát triển ngày 12/12/2026 và bước test kit còn chờ, không tạo lịch sử tiến độ các tuần trước.
+
+\begin{table}[htbp]\centering\caption{Đặc tả kỹ thuật được chọn}\label{tab:spec}
+\begin{tabularx}{\linewidth}{lY}\toprule
+Nội dung & Lựa chọn \\\midrule
+FPGA & Arty A7-35T, \texttt{xc7a35ticsg324-1L} \\
+Mẫu & Không dấu 32 bit, miền $0\ldots 2^{32}-1$ \\
+Kết quả & MIN/MAX 32 bit; SUM 64 bit; COUNT 32 bit \\
+Giao tiếp & AXI4-Lite, dữ liệu 32 bit, địa chỉ nội bộ 12 bit \\
+Clock & PCB 100 MHz; CPU/AXI/IP 50 MHz \\
+Phần mềm & MicroBlaze standalone C, BRAM 64 KiB \\
+Demo & UARTLite 115200 baud, 8N1, không flow control \\
+Tràn & Wrap theo độ rộng, cờ sticky đến CLEAR/reset \\\bottomrule
+\end{tabularx}\end{table}
+
+\subsection{Tiêu chí nghiệm thu}
+Ví dụ bắt buộc là chuỗi $10,20,5,8,30$ cho MIN=5, MAX=30, SUM=73 và COUNT=5. Ngoài ví dụ này, cần kiểm tra rỗng, mẫu đầu, bằng nhau, 0, giá trị lớn nhất, tăng/giảm, ngẫu nhiên, reset giữa phiên và tràn. Mỗi giao dịch ghi mẫu hợp lệ chỉ được tính một lần dù kênh phản hồi bị stall.
+
+Kết quả mô phỏng và kết quả build là bằng chứng ngoại tuyến. Banner UART, ví dụ bắt buộc và self-test đã được kiểm tra trên CPU thật; kết quả và ảnh nằm trong phần thực nghiệm. Các ca stress giao thức và tràn độ rộng đầy đủ vẫn được phân biệt với các ca chức năng chạy trên kit.
+
+\section{Cơ sở lý thuyết}
+\subsection{FPGA, RTL và IP}
+FPGA gồm các LUT thực hiện hàm logic, flip-flop lưu trạng thái, BRAM lưu bộ nhớ và tài nguyên chuyên dụng như DSP/clock manager. Verilog RTL mô tả cấu trúc và cách thanh ghi cập nhật; synthesis chuyển mô tả thành netlist, implementation đặt và đi dây trên FPGA, bitstream cấu hình mạch đó.
+
+IP là một khối chức năng có giao diện và đặc tả rõ. Đồ án tự viết lõi min/max/sum/count và AXI slave; sử dụng IP AMD có sẵn cho CPU, bus, BRAM, clock, reset và UART. Việc dùng IP sẵn cho hạ tầng không thay thế phần RTL thống kê tự thiết kế.
+
+\subsection{MicroBlaze và MMIO}
+MicroBlaze là CPU mềm được dựng từ tài nguyên FPGA. Code C biên dịch thành lệnh máy trong ELF; CPU đọc lệnh và dữ liệu từ BRAM. CPU tương tác với custom IP bằng đọc/ghi địa chỉ thanh ghi, tương tự cách STM32 truy cập USART hoặc timer.
+
+Ví dụ, \texttt{Xil\_Out32(0x44A00008,10)} tạo một giao dịch ghi DATA có giá trị 10. AXI slave nhận địa chỉ và dữ liệu, tạo xung nhận mẫu cho core. CPU không phải tự tính MIN/MAX của dòng trong chế độ demo; phép tính chính xảy ra trong phần cứng.
+
+\subsection{AXI4-Lite và handshake}
+AXI4-Lite là giao thức truy cập thanh ghi với năm kênh: AW mang địa chỉ ghi, W mang dữ liệu và strobe, B phản hồi ghi, AR mang địa chỉ đọc và R mang dữ liệu/phản hồi đọc~\cite{axi}. Một lần truyền trên một kênh xảy ra khi VALID và READY cùng ở mức 1 tại cạnh lên clock.
+
+AW và W độc lập, vì vậy không thể bắt buộc chúng đến cùng chu kỳ. Slave phải lưu từng phần cho đến khi đủ thông tin. Khi phía nhận giữ READY=0, phía phát giữ VALID và payload ổn định. Đây là backpressure. IP của đồ án chọn một giao dịch đang chờ trên mỗi hướng để giảm độ phức tạp; AXI không bắt buộc READY luôn ở mức 1.
+
+\subsection{Đồng bộ clock và reset}
+Clocking Wizard lấy clock 100 MHz của kit để tạo clock 50 MHz. Processor System Reset nhận tín hiệu clock locked và reset ngoài, đồng bộ nhả reset cho CPU, bus và ngoại vi. Core dùng reset đồng bộ active-low tại cạnh lên clock.
+
+UART RX và reset ngoài không đồng bộ với clock fabric. Các khối AMD chứa mạch đồng bộ tương ứng. Ràng buộc timing bên ngoài được tách khỏi quan hệ timing đồng bộ của mạch tính toán; báo cáo timing không được diễn giải thành phép đo điện áp hoặc baud trên chân kit.
+
+\section{Nguyên lý và kiến trúc hệ thống}
+\subsection{Sơ đồ khối}
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[node distance=10mm and 12mm]
+\node[block] (pc) {PC terminal\\115200 8N1};
+\node[block,right=of pc] (uart) {USB-UART\\AXI UARTLite};
+\node[block,right=of uart] (bus) {AXI\\Interconnect};
+\node[block,below=of bus] (cpu) {MicroBlaze\\50 MHz};
+\node[block,left=of cpu] (mem) {LMB + BRAM\\64 KiB};
+\node[block,below=of uart] (ip) {minmax\_ip\\AXI slave + core};
+\node[block,below=of pc] (clock) {Clock Wizard\\100 → 50 MHz};
+\draw[arrow,<->] (pc)--(uart);\draw[arrow,<->] (uart)--(bus);
+\draw[arrow,<->] (bus)--(cpu);\draw[arrow,<->] (cpu)--(mem);
+\draw[arrow,<->] (bus.south west)--(ip.north east);
+\draw[arrow,dashed] (clock)--(ip);
+\end{tikzpicture}
+\caption{Kiến trúc logic theo Block Design của dự án; đường nét đứt biểu thị clock. Reset và MDM không vẽ để dễ đọc.}\label{fig:system}
+\end{figure}
+
+PC truyền ký tự qua USB-UART. Firmware trên MicroBlaze phân tích lệnh, ghi mẫu vào IP và chụp kết quả để in lại. LMB nối CPU tới BRAM dùng chung instruction/data. MDM hỗ trợ debug và tải ELF qua JTAG. Không có bộ nhớ DDR ngoài hoặc cảm biến trong đường dữ liệu.
+
+\subsection{Công thức cập nhật}
+Với mẫu hợp lệ $x_n$ và trạng thái đã có dữ liệu, các đại lượng cập nhật như sau:
+\begin{align}
+m_n &= \min(m_{n-1},x_n), & M_n &= \max(M_{n-1},x_n),\\
+S_n &= (S_{n-1}+x_n)\bmod 2^{64}, & N_n &= (N_{n-1}+1)\bmod 2^{32}.
+\end{align}
+Nếu chưa có mẫu, MIN và MAX cùng nhận $x_n$. SUM bắt đầu từ 0 và COUNT bắt đầu từ 0. Biến VALID được đặt khi nhận mẫu đầu tiên và chỉ xóa khi CLEAR/reset.
+
+Trạng thái cần lưu có kích thước không đổi, không cần lưu lại toàn bộ dòng. Lõi có thể nhận một mẫu trên mỗi cạnh clock khi sample\_valid luôn bằng 1. Tốc độ thực của hệ thống MMIO thấp hơn vì mỗi mẫu cần giao dịch AXI, còn demo UART bị giới hạn bởi giao tiếp terminal.
+
+\subsection{Trạng thái rỗng, clear và tràn}
+Sau reset hoặc CLEAR, MIN=MAX=SUM=COUNT=0, VALID=0 và các cờ tràn bằng 0. MIN/MAX=0 khi VALID=0 là giá trị quy ước, không phải kết quả thống kê đã có mẫu. Nếu clear và sample\_valid cùng có hiệu lực tại một cạnh thì clear ưu tiên, mẫu đó không được tính.
+
+SUM dùng 65 bit trung gian để phát hiện carry, nhưng chỉ lưu 64 bit thấp. COUNT phát hiện tràn khi giá trị trước cạnh có toàn bit 1. Các cờ tràn giữ đến clear. VALID độc lập với COUNT để sau khi COUNT quay về 0, MIN/MAX không bị xem nhầm là mẫu đầu và tái khởi tạo.
+
+\subsection{Bank live và snapshot}
+Bank live cập nhật sau mỗi mẫu. Lệnh SNAPSHOT sao chép MIN/MAX/SUM/COUNT cùng cờ vào bank đọc tại một cạnh. Phần mềm đọc low/high của SUM từ bank không đổi, nên không có dữ liệu ghép từ hai thời điểm. CLEAR xóa cả hai bank; CLEAR ưu tiên SNAPSHOT nếu ghi cả hai bit.
+
+Giả định ứng dụng chỉ có một chủ truy cập snapshot. Nếu sau này thêm ISR hoặc CPU khác thì cần khóa toàn chuỗi chụp và đọc. Đọc đồng thời với một ghi thay đổi trạng thái tại cùng cạnh phản ánh trạng thái trước cạnh, phù hợp cách mô tả nonblocking.
+
+\section{Thiết kế RTL và bản đồ thanh ghi}
+\subsection{Phân chia module}
+\file{rtl/minmax_core.v} chỉ xử lý số liệu: clock, reset, clear, sample\_valid và sample\_data vào; bốn kết quả và ba cờ ra. Module tham số hóa độ rộng để kiểm tra biên trong mô phỏng. Cấu hình sản phẩm là DATA=32, SUM=64, COUNT=32.
+
+\file{rtl/minmax_ip.v} triển khai AXI4-Lite slave, lưu AW/W độc lập, giải mã thanh ghi, tạo xung sample/clear và giữ bank snapshot. Top IP có bus dữ liệu 32 bit, địa chỉ 12 bit. Không có tham số làm thay đổi register map của bản đóng gói.
+
+\subsection{Điều kiện chấp nhận ghi}
+Hai cờ \texttt{aw\_pending} và \texttt{w\_pending} biểu thị địa chỉ/dữ liệu đã handshake và được lưu. Khi cả hai bằng 1 và không có B response trước, \texttt{commit\_write} có hiệu lực. Tại cạnh đó IP giải mã thao tác, xóa hai cờ pending và phát BVALID. Chờ BREADY không lặp lại thao tác.
+
+\begin{lstlisting}[language=Verilog,caption={Điều kiện commit và nhận mẫu trong RTL}]
+wire commit_write = aw_pending && w_pending && !s_axi_bvalid;
+wire sample = commit_write && awaddr == 6'h08 && wstrb == 4'hf;
+assign s_axi_awready = s_axi_aresetn && !aw_pending && !s_axi_bvalid;
+assign s_axi_wready  = s_axi_aresetn && !w_pending  && !s_axi_bvalid;
+\end{lstlisting}
+
+Các hằng địa chỉ được mở rộng khi so sánh với awaddr 12 bit, vì vậy offset cao trong cửa sổ 4 KiB không bị alias về thanh ghi thấp. Kênh đọc chỉ nhận AR khi không còn R response; RDATA và RRESP được chốt lúc nhận địa chỉ, giữ nguyên cho đến RREADY.
+
+\subsection{Register map}
+Địa chỉ đầu IP là \texttt{0x44A00000}, kích thước 4 KiB. Địa chỉ trong Bảng~\ref{tab:registers} là offset byte so với base. Thanh ghi kết quả đều chỉ đọc và thuộc snapshot.
+
+\begin{longtable}{lll p{8.0cm}}
+\caption{Register map phiên bản 1.0}\label{tab:registers}\\
+\toprule Offset & Tên & Quyền & Chức năng \\\midrule\endfirsthead
+\toprule Offset & Tên & Quyền & Chức năng \\\midrule\endhead
+00 & CTRL & W/R=0 & bit 0 CLEAR; bit 1 SNAPSHOT; ghi 1 tạo thao tác \\
+04 & STATUS & R & Live: VALID bit 0; SUM\_OVF bit 1; COUNT\_OVF bit 2 \\
+08 & DATA & W & Mẫu uint32; chỉ WSTRB=1111 nhận mẫu \\
+10 & MIN & R & Cực tiểu đã chụp \\
+14 & MAX & R & Cực đại đã chụp \\
+18 & SUM\_LO & R & SUM[31:0] đã chụp \\
+1C & SUM\_HI & R & SUM[63:32] đã chụp \\
+20 & COUNT & R & Số mẫu đã chụp \\
+24 & SNAP\_STATUS & R & Các cờ tại thời điểm chụp \\
+28 & ID\_VERSION & R & \texttt{0x4D4D0100}, nhận dạng MM 1.0 \\\bottomrule
+\end{longtable}
+
+\subsection{Byte strobe và phản hồi lỗi}
+Ghi DATA với WSTRB=1111 tính một mẫu. WSTRB=0000 trả OKAY và không thay đổi dữ liệu. Các strobe một phần trả SLVERR; không ghép các byte từ nhiều lần ghi. Ghi CTRL chỉ xét byte 0 khi WSTRB[0]=1; các bit dự trữ bỏ qua. Ghi thanh ghi chỉ đọc, đọc DATA, offset dự trữ hoặc địa chỉ không căn hàng trả SLVERR. Đọc lỗi cho RDATA=0.
+
+Chính sách này làm rõ đơn vị mẫu: một từ uint32 đầy đủ. Driver C dùng Xil\_Out32 nên gửi đúng giao dịch 4 byte. Không cần read-modify-write để đưa một mẫu mới vào DATA.
+
+\section{Tích hợp và quy trình Vivado}
+\subsection{Đóng gói custom IP}
+Script \file{scripts/create_project.tcl} tạo project đóng gói, nhập hai tệp RTL, đặt top minmax\_ip, dùng IP Packager để suy ra giao diện AXI/clock/reset và đặt vendor/library/version. Memory map tự suy ra được thay bằng một address block \texttt{registers} 4 KiB để tránh hai vùng truy cập không chủ đích. Integrity check của IP phải thành công.
+
+IP nguồn được lưu trong \file{ip/minmax_ip/}; \texttt{component.xml} chứa metadata và ánh xạ cổng. Project hệ thống dùng repository này để tạo cell minmax\_ip\_0. Không sửa bản RTL được sao chép trong thư mục sinh tự động; sửa nguồn trong rtl rồi dựng lại theo script.
+
+\subsection{Block Design và bộ nhớ}
+Block Automation cấu hình MicroBlaze không cache, BRAM 64 KiB và MDM debug. AXI Automation nối CPU tới UARTLite và minmax. Một clock 50 MHz dùng cho toàn bộ logic đồng bộ. Validate Block Design phải thành công trước khi sinh HDL wrapper.
+
+\begin{table}[htbp]\centering\caption{Địa chỉ hệ thống được xuất từ Block Design}
+\begin{tabularx}{\linewidth}{lllY}\toprule
+Khối & Bắt đầu & Kích thước & Mục đích \\\midrule
+BRAM & \texttt{00000000} & 64 KiB & Instruction, data, stack, heap \\
+UARTLite & \texttt{40600000} & 64 KiB & Thanh ghi UART \\
+minmax & \texttt{44A00000} & 4 KiB & Thanh ghi IP tự thiết kế \\\bottomrule
+\end{tabularx}\end{table}
+
+Tệp \file{results/address_map.txt} lưu địa chỉ thực tế. BRAM instruction và data là hai đường truy cập đến cùng vùng nhớ, không phải hai bộ nhớ độc lập 64 KiB.
+
+\subsection{Chân board và ràng buộc}
+Ràng buộc chân đối chiếu Digilent Master XDC và schematic~\cite{xdc,schematic}: E3 nhận clock 100 MHz; A9 là RX vào FPGA từ USB-UART; D10 là TX ra FPGA tới USB-UART; C2 là reset ngoài active-low. Tên tín hiệu RX/TX phải hiểu theo phía FPGA, tránh nhầm với tên phía USB-UART.
+
+Clocking Wizard tạo ràng buộc clock đầu vào, không tạo trùng primary clock. Các đường UART RX/reset và TX bất đồng bộ được khai báo false-path có chủ đích. Không cắt đường timing của lõi tính toán hoặc bus AXI. CFGBVS=VCCO và CONFIG\_VOLTAGE=3.3 V phù hợp board; không giảm mức nghiêm trọng của DRC để ép tạo bitstream.
+
+\subsection{Synthesis, implementation và export}
+\file{scripts/build_hardware.tcl} chạy synthesis, route, xuất utilization, timing, DRC, methodology, CDC và check\_timing. Script dừng nếu setup/hold âm hoặc có DRC error trước khi tạo bitstream. Sau đó sinh \texttt{.bit}, \texttt{.mmi}, checkpoint routed và XSA có bitstream cho Vitis.
+
+Một số warning đến từ các board definition khác không cài part hoặc metadata tài liệu của IP. Các cảnh báo này được phân tích riêng trong bản ghi review; chúng không được gộp với lỗi clock/reset/timing. Số liệu cuối phải dùng báo cáo routed, vì synthesis top có thể chứa black box của IP tổng hợp riêng.
+
+\section{Thiết kế phần mềm Vitis}
+\subsection{Platform, BSP và ứng dụng}
+Vitis 2025.2 Unified IDE sử dụng Python API tạo platform từ XSA và ứng dụng standalone~\cite{vitis}. Script \file{scripts/build_vitis.py} đặt CPU microblaze\_0, stdin/stdout là axi\_uartlite\_0 và import mã C. Build bật cảnh báo, coi cảnh báo biên dịch ứng dụng là lỗi và tối ưu kích thước. Stack đặt 8 KiB, heap 4 KiB trong BRAM.
+
+Platform được cập nhật khi fingerprint SHA-256 của XSA thay đổi. Build chỉ xuất ELF khi platform/application thực sự thành công. Linker map và stack usage được lưu trong results để kiểm tra giới hạn bộ nhớ.
+
+\subsection{Driver thanh ghi}
+Driver có các hàm reset, ghi mẫu, chụp, đọc MIN, MAX, SUM, COUNT và đọc toàn bộ thống kê. Hàm đọc toàn bộ là giao diện ưu tiên vì nó chụp trước khi đọc. Hàm đọc từng trường dùng bank snapshot hiện tại, cần gọi minmax\_snapshot trước nếu dùng riêng.
+
+\begin{lstlisting}[language=C,caption={Đọc SUM từ snapshot trên bus 32 bit}]
+void minmax_snapshot(uintptr_t b) { WRITE(b+MM_CTRL,2u); }
+uint64_t minmax_read_sum(uintptr_t b) {
+    uint32_t lo=READ(b+MM_SUM_LO), hi=READ(b+MM_SUM_HI);
+    return ((uint64_t)hi<<32)|lo;
+}
+\end{lstlisting}
+
+Ứng dụng không bật cache và không dùng ISR truy cập minmax; do đó một luồng phần mềm sở hữu giao dịch chụp/đọc. Nếu mở rộng hệ thống, cần xem xét đồng bộ truy cập và thứ tự MMIO thay vì giả định snapshot có thể dùng đồng thời bởi nhiều chủ.
+
+\subsection{Parser và giao diện UART}
+Terminal nhận lệnh ASCII ở dạng dòng. Parser kiểm tra giới hạn trước mỗi lần nhân/cộng số để không chấp nhận giá trị vượt uint32. Chấp nhận thập phân hoặc tiền tố 0x; từ chối số âm, số có dấu cộng, ký tự dư và chuỗi rỗng. Dòng quá 79 ký tự bị loại toàn bộ để tránh thực hiện một tiền tố bị cắt.
+
+\begin{table}[htbp]\centering\caption{Các lệnh demo}
+\begin{tabularx}{\linewidth}{lY}\toprule Lệnh & Tác dụng \\\midrule
+\texttt{add 10} & Gửi mẫu 10 rồi in thống kê \\
+\texttt{add 0xFFFFFFFF} & Gửi mẫu lớn nhất của uint32 \\
+\texttt{show} & Snapshot và in MIN/MAX/SUM/COUNT cùng cờ \\
+\texttt{clear} & Xóa kết quả và in trạng thái rỗng \\
+\texttt{test} & Self-test phần cứng; xóa thống kê đầu/cuối \\
+\texttt{help} & Hiển thị cú pháp \\\bottomrule
+\end{tabularx}\end{table}
+
+\texttt{xil\_printf} không được giả định hỗ trợ đầy đủ định dạng số 64 bit. Firmware có hàm chuyển uint64 sang các chữ số thập phân để SUM lớn không bị cắt còn 32 bit. UART dùng echo của firmware, terminal cần tắt local echo.
+
+\subsection{Self-test chạy trên CPU}
+Self-test kiểm tra trạng thái rỗng, ví dụ bắt buộc và 1.024 mẫu biên/ngẫu nhiên sinh bởi xorshift32 seed 51. Mỗi mẫu được gửi vào IP, kết quả chụp được đối chiếu mô hình C. Sau test IP được clear. Kết quả chỉ trở thành bằng chứng board khi chạy ELF trên kit và lưu transcript; chạy cùng driver với host mock là một nhóm kiểm tra riêng.
+
+\section{Phương pháp kiểm thử và kết quả mô phỏng}\label{sec:sim}
+\subsection{Mô hình tham chiếu và các lớp kiểm thử}
+Python sinh dữ liệu và expected bằng số nguyên độ chính xác tùy ý, dùng min/max/sum độc lập với Verilog. Tổng cộng có 1.405 mẫu: 5 mẫu ví dụ, 20 mẫu 0, 20 mẫu FFFFFFFF, 80 mẫu tăng, 80 mẫu giảm và 12 nhóm ngẫu nhiên 100 mẫu. Mỗi nhóm bắt đầu bằng clear nên MIN/MAX không bị che khuất bởi cực trị từ nhóm trước.
+
+Unit test đưa vector trực tiếp vào core, kiểm tra mọi kết quả sau từng mẫu và kiểm tra giữ trạng thái khi sample\_valid=0. AXI test đưa cùng vector qua các kênh bus với độ trễ AW/W và BREADY ngẫu nhiên, chụp rồi đọc đầy đủ các trường sau từng mẫu.
+
+\begin{longtable}{p{3.2cm}p{8.5cm}l}
+\caption{Các ca kiểm thử bổ sung}\label{tab:coverage}\\
+\toprule Nhóm & Nội dung & Kết quả \\\midrule\endfirsthead
+\toprule Nhóm & Nội dung & Kết quả \\\midrule\endhead
+Reset/clear & Rỗng, clear ưu tiên sample, mẫu đầu sau clear, reset xóa cờ & PASS \\
+AW/W & Địa chỉ đến trước, dữ liệu đến trước, reset khi mới nhận một kênh & PASS \\
+Backpressure & BVALID/BRESP và RVALID/RDATA/RRESP giữ ổn định khi READY=0 & PASS \\
+Strobe & Tất cả 16 mask DATA, mask byte 0 của CTRL & PASS \\
+Giải mã & Ghi RO, đọc DATA, không căn hàng, offset cao không alias & PASS \\
+Snapshot & Bản chụp giữ nguyên trong khi nhận thêm mẫu, low/high nhất quán & PASS \\
+Đếm mẫu & VALID giữ liên tục: 20 handshake cho đúng 20 mẫu & PASS \\
+Đồng thời & Read/write cùng hoạt động, dữ liệu đọc giữ khi clear sau đó & PASS \\
+Tràn & Core rút gọn 8/12/4 bit và gieo trạng thái biên 32/64/32 bit & PASS \\
+Driver/parser C & 20 ca host, MMIO mock và nhập số vượt uint32 & PASS \\\bottomrule
+\end{longtable}
+
+\subsection{Kết quả ví dụ bắt buộc}
+\begin{table}[htbp]\centering\caption{Trạng thái sau mỗi mẫu trong ví dụ}
+\begin{tabular}{rrrrr}\toprule Mẫu & MIN & MAX & SUM & COUNT \\\midrule
+10 & 10 & 10 & 10 & 1 \\
+20 & 10 & 20 & 30 & 2 \\
+5 & 5 & 20 & 35 & 3 \\
+8 & 5 & 20 & 43 & 4 \\
+30 & 5 & 30 & 73 & 5 \\\bottomrule
+\end{tabular}\end{table}
+
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{figures/core_wave.png}
+\caption{Waveform trích từ VCD của lần chạy XSim thực tế, vùng đầu mô phỏng core.}\label{fig:corewave}\end{figure}
+
+Trên Hình~\ref{fig:corewave}, mỗi cạnh clock có sample\_valid=1 làm COUNT tăng một đơn vị. Mẫu 5 hạ MIN từ 10 xuống 5; mẫu 8 giữ nguyên MIN/MAX; mẫu 30 tăng MAX lên 30. SUM lần lượt là 10,30,35,43,73. Các khoảng sample\_valid=0 thể hiện trạng thái giữ nguyên, không cộng lại mẫu cũ.
+
+\subsection{Phân tích giao dịch AXI}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{figures/axi_wave.png}
+\caption{Giao dịch AXI từ VCD thật: AW/W độc lập, xung commit và phản hồi B.}\label{fig:axiwave}\end{figure}
+
+Hình~\ref{fig:axiwave} minh họa việc lưu riêng địa chỉ và dữ liệu. Core chỉ nhận khi commit\_write và điều kiện DATA đầy đủ strobe cùng đúng. COUNT không tăng lặp khi BVALID chờ BREADY. Các assertion trong testbench kiểm tra dữ liệu/response ổn định, không dựa riêng vào quan sát waveform.
+
+\subsection{Kiểm tra tràn và giới hạn bằng chứng}
+Thử hết $2^{32}$ mẫu sẽ tốn thời gian không cần thiết. Testbench chạy một instance core với DATA=8, SUM=12, COUNT=4 trong 33 mẫu 255 để kiểm tra phép wrap và cờ sticky. Đồng thời, testbench gieo trực tiếp SUM gần $2^{64}-1$ và COUNT=$2^{32}-1$ vào instance cấu hình sản phẩm, sau đó đưa mẫu để kiểm tra carry, wrap và VALID không bị nhầm với COUNT=0.
+
+Gieo trạng thái là thao tác chỉ trong mô phỏng, không có cổng chỉnh trạng thái như vậy trong IP sản phẩm. Không diễn giải đây là đã thu đủ hàng tỷ mẫu hoặc đã kiểm tra tràn trên kit. Log, WDB và VCD nằm trong \file{results/sim_core/} và \file{results/sim_axi/}; hình báo cáo do script đọc trực tiếp VCD, không vẽ từ expected để thay minh chứng.
+
+\section{Kết quả tổng hợp, triển khai và phần mềm}\label{sec:results}
+\input{generated_results.tex}
+
+\subsection{Đánh giá tài nguyên và timing}
+LUT phục vụ so sánh, cộng và giải mã; FF lưu trạng thái core, snapshot và bus. BRAM chủ yếu chứa lệnh/dữ liệu của CPU. Không cần DSP cho phép min/max hay cộng tích lũy; nếu báo cáo toàn hệ thống có DSP thì phải xét cấu hình CPU và hierarchy trước khi kết luận IP dùng DSP.
+
+Số liệu utilization sau route bao gồm các IP AMD tổng hợp riêng. Synthesis top có thể liệt kê black box nên không dùng để thay báo cáo routed. Báo cáo hierarchy giúp tách chi phí của custom IP khỏi hạ tầng CPU/bus.
+
+WNS/WHS không âm biểu thị các đường được ràng buộc đạt setup/hold ở cấu hình hiện tại. TNS/THS bằng 0 biểu thị không còn tổng vi phạm tương ứng. Các ngoại lệ UART/reset đã nêu ở phần ràng buộc; không khẳng định timing ngoài chip đã được đo. Clock mục tiêu là 50 MHz, không công bố Fmax dựa đơn giản vào một phép trừ WNS.
+
+\subsection{Phạm vi kết quả phần cứng}
+ELF đã được chạy trên MicroBlaze thật và đối chiếu qua UART trong hai phiên nạp độc lập. Các kết quả đó được trình bày ở phần kế tiếp. Chưa đo tín hiệu UART bằng thiết bị ngoài, độ ổn định nguồn, nút reset vật lý hoặc tự boot sau tắt nguồn. Không dùng kết quả chức năng UART để thay cho sign-off timing ngoài chip hoặc các ca AXI được kiểm tra bằng testbench.
+
+\section{Kiểm thử thực tế trên kit và minh chứng}\label{sec:board}
+\input{board_results.tex}
+
+\section{Kết luận}
+Đồ án hiện thực một IP thống kê có lõi Verilog riêng, AXI4-Lite slave và register map thống nhất với driver C. Các quyết định chính gồm VALID độc lập COUNT, một lần commit cho mỗi mẫu, chính sách byte strobe rõ ràng, cờ tràn sticky và snapshot để đọc SUM 64 bit nhất quán.
+
+Quy trình được tự động hóa từ vector Python, XSim, IP Packager, Block Design, synthesis/implementation đến platform/application Vitis và báo cáo. Bằng chứng ngoại tuyến được lưu trong results và các tệp nạp được quản lý bằng manifest. Các giả định và giới hạn của template PDF được ghi rõ, tài liệu gốc được giữ nguyên.
+
+Hai phương pháp nạp đã được xác nhận trên kit với 250/250 phép kiểm tra UART đạt, ví dụ bắt buộc và self-test chạy đúng. Transcript, ảnh cửa sổ UART sống và hash artifact được lưu cùng báo cáo. Phần còn cần người dùng bổ sung là tên môn học/giảng viên; revision PCB và ảnh kit vật lý chưa có. Tự boot QSPI, power-cycle và reset vật lý chưa nằm trong kiểm thử đã thực hiện. Hướng phát triển khi có yêu cầu mới là nguồn streaming, DMA hoặc nhiều chủ snapshot.
+
+\clearpage\phantomsection\addcontentsline{toc}{section}{Tài liệu tham khảo}
+\begin{thebibliography}{9}
+\bibitem{course} Nguyễn Thanh Ngọc, \textit{Tài liệu hướng dẫn Thực tập cơ sở 2}, PDF cung cấp trong dự án; \textit{Đăng ký đề tài 90 IP}, workbook, dòng đề 51. Nguồn nội bộ do người dùng cung cấp.
+\bibitem{template} \textit{Báo cáo SPI Flash tạm thời}, PDF mẫu do người dùng cung cấp, 26/11/2026. Chỉ tham khảo hình thức trình bày.
+\bibitem{xdc} Digilent, \textit{Arty-A7-35 Master XDC}, \url{https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-35-Master.xdc}.
+\bibitem{schematic} Digilent, \textit{Arty A7 schematic}, \url{https://digilent.com/reference/_media/reference/programmable-logic/arty-a7/arty_a7_sch.pdf}.
+\bibitem{axi} Arm, \textit{AMBA AXI and ACE Protocol Specification}, IHI 0022, phần AXI4-Lite, \url{https://developer.arm.com/documentation/ihi0022/latest/}.
+\bibitem{vitis} AMD, \textit{Vitis Unified Software Platform Documentation: Embedded Software Development}, UG1400, 2025.2, Python API tạo Application, \url{https://docs.amd.com/r/2025.2-English/ug1400-vitis-embedded/Application}.
+\bibitem{uart} AMD, \textit{AXI UART Lite Product Guide}, PG142, \url{https://docs.amd.com/api/khub/documents/dB1MAeh~uLG7FE62a5_QbA/content}.
+\bibitem{project} Mã nguồn và bằng chứng dự án minmax: \file{rtl/}, \file{tb/}, \file{scripts/}, \file{vitis/src/}, \file{results/}, \file{deliverables/manifest.json}, ngày 12/12/2026.
+\bibitem{board} Biên bản và bằng chứng kiểm thử kit ngày 12/12/2026: \file{results/board_results.md}, \file{results/board/evidence.json}; UART COM3 và JTAG Digilent Arty serial 210319A27924A.
+\end{thebibliography}
+
+\clearpage\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\section{Mã nguồn lõi thống kê}
+\lstinputlisting[language=Verilog]{../rtl/minmax_core.v}
+\section{Driver C và hướng dẫn tái tạo}
+\lstinputlisting[language=C]{../vitis/src/minmax.c}
+Chạy \file{scripts/build_all.ps1} tại thư mục gốc bằng PowerShell. Tài liệu tái tạo chi tiết ở README; tài liệu bảo vệ theo nền tảng STM32 ở STUDY\_GUIDE. Tệp nguồn báo cáo này tương thích XeLaTeX; bản PDF bàn giao biên dịch bằng Tectonic dùng engine XeTeX.
+
+Không sửa trực tiếp tệp mẫu PDF. Khi thay đổi RTL/register map phải cập nhật driver, testbench, tài liệu và dựng lại XSA/ELF trước khi tạo manifest mới. Báo cáo phải sinh lại từ kết quả mới, không giữ số liệu routed của phiên bản trước.
+\end{document}

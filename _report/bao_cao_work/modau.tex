@@ -1,0 +1,21 @@
+\chapter*{MỞ ĐẦU}
+\addcontentsline{toc}{chapter}{MỞ ĐẦU}
+
+\paragraph{Lý do chọn đề tài.}
+Trong các hệ thống đo lường, thu thập dữ liệu cảm biến hay giám sát luồng dữ liệu, nhiều khi người dùng không cần lưu trữ toàn bộ tập mẫu mà chỉ cần nắm bốn đại lượng tóm tắt: giá trị nhỏ nhất (\texttt{MIN}), giá trị lớn nhất (\texttt{MAX}), tổng tích lũy (\texttt{SUM}) và số mẫu đã nhận (\texttt{COUNT}). Từ bốn đại lượng này có thể suy ra khoảng biến thiên và giá trị trung bình, đủ để phát hiện bất thường hoặc đánh giá chất lượng tín hiệu. Khi dữ liệu đến liên tục với tốc độ cao, việc để vi xử lý vừa nhận mẫu, vừa so sánh, cộng dồn và đếm làm tăng tải cho CPU; chuyển phần việc lặp lại này sang một khối phần cứng chuyên dụng trên FPGA cho phép các phép so sánh, cộng và đếm diễn ra song song trong cùng một chu kỳ xung nhịp, trong khi bộ xử lý chỉ cần nạp mẫu, đọc kết quả và giao tiếp với người dùng.
+
+Vì vậy, đề tài \textbf{``Theo dõi min, max, tổng, số mẫu của dòng dữ liệu''} được thực hiện dưới dạng một khối IP phần cứng \mm{} giao tiếp qua chuẩn AXI4-Lite, gắn vào hệ thống vi xử lý mềm MicroBlaze trên bo mạch Digilent Arty A7-35T. Đây là một bài toán vừa đủ nhỏ để hoàn thiện đầy đủ chu trình thiết kế hệ thống nhúng trên FPGA --- từ mô tả RTL, mô phỏng, đóng gói IP, tích hợp, tổng hợp, lập trình phần mềm đến kiểm thử trên phần cứng thật --- vừa chứa đủ các vấn đề kỹ thuật thực tế (mẫu đầu tiên, tràn số, đọc thanh ghi 64 bit qua bus 32 bit, bắt tay AXI).
+
+\paragraph{Mục tiêu.}
+\begin{enumerate}
+  \item Thiết kế lõi \mmcore{} cập nhật đồng thời MIN, MAX (32 bit), SUM (64 bit), COUNT (32 bit) cho luồng số nguyên không dấu 32 bit.
+  \item Thiết kế giao diện AXI4-Lite cho \mm{} (bản đồ thanh ghi, mặt nạ byte \texttt{WSTRB}, báo lỗi \texttt{SLVERR}, cơ chế chụp trạng thái chống đọc rách 64 bit) và đóng gói thành IP chuẩn Vivado.
+  \item Tích hợp \mm{} cùng MicroBlaze, BRAM 64\,KiB, UART Lite; viết chương trình C điều khiển qua UART.
+  \item Kiểm chứng bằng mô phỏng, kiểm thử phần mềm trên máy tính và thực nghiệm trên kit Arty A7-35T.
+\end{enumerate}
+
+\paragraph{Đối tượng và phạm vi.}
+Đối tượng là luồng mẫu số nguyên \emph{không dấu} 32 bit; hệ thống chạy ở xung nhịp 50\,MHz. Đề tài không bao gồm số có dấu, số thực dấu phẩy động, truyền DMA, ngắt, hay khởi động tự động từ QSPI Flash. Báo cáo không đưa ra kết luận về mức cải thiện tốc độ hoặc công suất so với phần mềm thuần vì chưa thực hiện phép đo đối chứng.
+
+
+

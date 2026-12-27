@@ -1,0 +1,840 @@
+\chapter{CƠ SỞ LÝ THUYẾT}\label{ch:lythuyet}
+
+%==============================================================================
+\section{Dòng dữ liệu và các giá trị cần theo dõi}
+
+Trong đề tài này, dòng dữ liệu là dãy các số nguyên không dấu 32 bit được đưa lần lượt vào mạch. Mỗi giá trị mà mạch nhận được gọi là một mẫu. Hai mẫu liên tiếp có thể có cùng giá trị nhưng vẫn được tính là hai mẫu riêng biệt.
+
+Sau mỗi lần nhận mẫu, mạch cập nhật giá trị nhỏ nhất (Min), giá trị lớn nhất (Max), tổng các giá trị đã nhận (Sum) và số mẫu đã nhận (Count). Cả bốn kết quả được tính từ lần đặt lại gần nhất.
+
+Ví dụ, với dãy đầu vào gồm năm mẫu $5, 8, 2, 8, 0$, kết quả sau mỗi lần nhận mẫu được trình bày trong Bảng~\ref{tab:vi_du_minmax}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả theo dõi dãy mẫu $5, 8, 2, 8, 0$}
+\label{tab:vi_du_minmax}
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+\textbf{Lần nhận} & \textbf{Giá trị mẫu} & \textbf{Min} & \textbf{Max} & \textbf{Tổng} & \textbf{Số mẫu} \\
+\hline
+1 & 5 & 5 & 5 & 5 & 1 \\ \hline
+2 & 8 & 5 & 8 & 13 & 2 \\ \hline
+3 & 2 & 2 & 8 & 15 & 3 \\ \hline
+4 & 8 & 2 & 8 & 23 & 4 \\ \hline
+5 & 0 & 0 & 8 & 23 & 5 \\ \hline
+\end{tabular}
+\end{table}
+
+Ở lần nhận thứ tư, mẫu có giá trị 8 bằng Max hiện tại nên Max vẫn bằng 8, còn tổng tăng từ 15 lên 23. Ở lần nhận cuối, mẫu có giá trị 0 làm Min giảm từ 2 xuống 0. Tổng vẫn bằng 23 nhưng số mẫu tăng từ 4 lên 5.
+
+\section{Nguyên tắc cập nhật Min, Max, Tổng và Số mẫu}
+
+\subsection{Xử lý mẫu đầu tiên}
+
+Sau khi đặt lại mạch, tổng và số mẫu đều bằng 0. Lúc này chưa có mẫu để xác định Min và Max. Mạch sử dụng cờ \texttt{valid} để phân biệt trạng thái chưa nhận mẫu với trường hợp đã nhận một mẫu có giá trị bằng 0.
+
+Khi nhận mẫu đầu tiên $x_1$, mạch gán giá trị của mẫu này cho cả Min, Max và Tổng, đồng thời đặt Số mẫu bằng 1 và bật cờ \texttt{valid}. Chẳng hạn, nếu mẫu đầu tiên bằng 5 thì Min và Max đều bằng 5. Nếu khởi tạo Min bằng 0 rồi chỉ cập nhật khi gặp giá trị nhỏ hơn, Min sẽ luôn bằng 0 vì các mẫu đều là số không dấu.
+
+\subsection{Xử lý các mẫu tiếp theo}
+
+Gọi $x_n$ là mẫu hợp lệ thứ $n$. Với $n\geq 2$, mạch so sánh $x_n$ với Min và Max đã lưu. Nếu $x_n$ nhỏ hơn Min thì mạch thay Min bằng $x_n$. Tương tự, nếu $x_n$ lớn hơn Max thì mạch thay Max bằng $x_n$. Mạch cộng thêm $x_n$ vào tổng và tăng số mẫu lên một đơn vị sau mỗi lần nhận mẫu hợp lệ.
+
+Các giá trị sau khi nhận mẫu thứ $n$ được xác định theo công thức
+\[
+\begin{aligned}
+\mathrm{MIN}_n &= \min(\mathrm{MIN}_{n-1},x_n),\\
+\mathrm{MAX}_n &= \max(\mathrm{MAX}_{n-1},x_n),\\
+\mathrm{SUM}_n &= \mathrm{SUM}_{n-1}+x_n,\\
+\mathrm{COUNT}_n &= \mathrm{COUNT}_{n-1}+1.
+\end{aligned}
+\]
+
+Trong các chu kỳ không nhận mẫu mới, mạch giữ nguyên kết quả nếu không có yêu cầu xóa hoặc đặt lại. Như vậy, để xử lý mẫu tiếp theo, mạch chỉ cần lưu các kết quả hiện tại và các cờ trạng thái.
+
+\subsection{Độ rộng thanh ghi và giới hạn số mẫu}
+
+Mỗi mẫu đầu vào có giá trị từ 0 đến $2^{32}-1$. Do Min và Max đều là các giá trị xuất hiện trong dãy mẫu nên mỗi thanh ghi này cần 32 bit. Thanh ghi \texttt{COUNT} cũng có độ rộng 32 bit, cho phép đếm tối đa $2^{32}-1$ mẫu trước khi tràn.
+
+Tổng có thể vượt quá giới hạn 32 bit ngay từ mẫu thứ hai. Chẳng hạn, khi hai mẫu lần lượt bằng $2^{32}-1$ và 1, tổng bằng $2^{32}$. Vì vậy, mạch sử dụng thanh ghi \texttt{SUM} có độ rộng 64 bit. Với số mẫu lớn nhất mà \texttt{COUNT} biểu diễn được, tổng lớn nhất là
+\[
+\mathrm{SUM}_{\max}=(2^{32}-1)^2=2^{64}-2^{33}+1<2^{64}.
+\]
+Do đó, thanh ghi tổng đủ chứa kết quả trong toàn bộ phạm vi đếm của \texttt{COUNT}. Nếu tiếp tục nhận mẫu sau khi bộ đếm tràn, số mẫu hiển thị sẽ bắt đầu lại từ 0. Hai cờ \texttt{COUNT\_OVF} và \texttt{SUM\_OVF} báo tràn tương ứng với bộ đếm và thanh ghi tổng. Khi đã được đặt lên 1, các cờ này giữ nguyên cho đến khi có lệnh \texttt{CLEAR} hoặc tín hiệu đặt lại.
+
+
+%==============================================================================
+\section{Mạch xử lý dữ liệu trên FPGA}
+
+\subsection{Kit Arty A7-35T}
+
+Đề tài sử dụng kit Digilent Arty A7-35T tích hợp FPGA Artix-7~\cite{arty,a7}. Trên FPGA, hai bộ so sánh dùng để xác định Min và Max có thể hoạt động đồng thời với bộ cộng tính tổng và bộ đếm số mẫu. Các thanh ghi lưu kết quả sau mỗi lần cập nhật.
+
+\begin{table}[htbp]
+\centering
+\caption{Các thành phần trên kit Arty A7-35T dùng trong đề tài}\label{tab:fpga}
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Thành phần} & \textbf{Thông số hoặc chức năng} \\
+\hline
+FPGA & Artix-7, \texttt{xc7a35ticsg324-1L} \\ \hline
+Nguồn xung nhịp & 100\,MHz tại chân \texttt{E3} \\ \hline
+Nút \texttt{CK\_RST} & Đặt lại hệ thống, tích cực mức thấp \\ \hline
+USB--UART & Trao đổi dữ liệu với máy tính \\ \hline
+USB--JTAG & Nạp cấu hình và gỡ lỗi \\ \hline
+\end{tabular}
+\end{table}
+
+% Có thể chèn ảnh kit thực nghiệm tại đây và đặt nhãn fig:kit.
+\subsection{Hoạt động của mạch theo xung nhịp}
+
+Khối Clocking Wizard tạo xung nhịp 50\,MHz từ nguồn xung 100\,MHz trên kit. Với tần số này, mỗi chu kỳ kéo dài 20\,ns. Tại cạnh lên của xung nhịp, nếu có mẫu hợp lệ và mạch đang ở chế độ nhận dữ liệu, các thanh ghi lưu kết quả mới. Khi tín hiệu đặt lại đồng bộ \texttt{resetn} ở mức thấp, mạch trở về trạng thái ban đầu tại cạnh lên kế tiếp.
+
+\section{Ghi mẫu và đọc kết quả bằng MicroBlaze}
+
+\subsection{Giao tiếp giữa MicroBlaze và khối xử lý}
+
+Trong hệ thống, vi xử lý MicroBlaze~\cite{mb} chạy chương trình C để ghi mẫu, gửi lệnh điều khiển và đọc kết quả. Khối xử lý \texttt{minmax\_ip} thực hiện các phép so sánh, cộng và đếm. Hai khối trao đổi dữ liệu qua giao tiếp AXI4-Lite~\cite{axi}.
+
+Mỗi thanh ghi của khối xử lý được gán một địa chỉ. Chương trình sử dụng hàm \texttt{Xil\_Out32} để ghi một từ dữ liệu 32 bit và hàm \texttt{Xil\_In32} để đọc một từ dữ liệu 32 bit tại địa chỉ tương ứng.
+
+\begin{table}[htbp]
+\centering
+\caption{Tóm tắt vai trò của các kênh AXI4-Lite}\label{tab:axirole}
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Kênh} & \textbf{Chức năng} \\
+\hline
+AW & Truyền địa chỉ thanh ghi cần ghi \\ \hline
+W & Truyền giá trị mẫu hoặc lệnh điều khiển \\ \hline
+B & Trả về trạng thái của lần ghi \\ \hline
+AR & Truyền địa chỉ thanh ghi cần đọc \\ \hline
+R & Trả về dữ liệu và trạng thái của lần đọc \\ \hline
+\end{tabular}
+\end{table}
+
+Trên mỗi kênh, dữ liệu được truyền tại cạnh lên của xung nhịp khi cả hai tín hiệu \texttt{VALID} và \texttt{READY} cùng ở mức cao. Địa chỉ ghi và dữ liệu ghi có thể đến ở hai chu kỳ khác nhau, vì vậy khối xử lý phải nhận đủ cả hai trước khi thực hiện thao tác ghi. Chi tiết về năm kênh, cơ chế bắt tay và mã phản hồi của AXI4-Lite được trình bày ở Mục~1.7.
+
+\subsection{Đọc giá trị tổng 64 bit}
+
+MicroBlaze chỉ đọc được từng từ 32 bit nên thanh ghi tổng 64 bit cần hai lần đọc (32 bit thấp và 32 bit cao). Nếu mạch nhận thêm mẫu giữa hai lần đọc, kết quả ghép lại có thể bị sai lệch (\emph{torn read}). Cách khắc phục bằng cơ chế chụp dữ liệu (\emph{snapshot}) được phân tích chi tiết ở Mục~\ref{sub:torn}.
+
+\subsection{Hiển thị kết quả trên máy tính}
+
+MicroBlaze gửi kết quả đến máy tính qua khối AXI UART Lite~\cite{uartlite} và cầu USB--UART trên kit ở tốc độ 115200 baud (8N1). Với dãy mẫu trong Bảng~\ref{tab:vi_du_minmax}, kết quả mong đợi sau năm mẫu là Min bằng 0, Max bằng 8, Tổng bằng 23 và Số mẫu bằng 5.
+
+%==============================================================================
+\section{Thiết kế số đồng bộ ở mức RTL}
+
+\subsection{Mạch tuần tự đồng bộ và tín hiệu reset}
+
+Trong thiết kế số trên FPGA, phần lớn mạch được xây dựng theo nguyên tắc đồng bộ.
+Theo nguyên tắc này, các thanh ghi (flip-flop) sẽ cập nhật giá trị
+tại cạnh lên của xung nhịp. Giá trị mới của thanh ghi được xác định
+dựa trên trạng thái hiện tại và các tín hiệu đầu vào thông qua
+mạch logic tổ hợp.
+
+Khi mô tả phần cứng bằng ngôn ngữ Verilog, đề tài sử dụng khối
+\texttt{always @(posedge clk)} để xây dựng các mạch tuần tự.
+Bên trong khối này, phép gán không chặn (\texttt{<=}) được sử dụng
+để mô tả quá trình cập nhật đồng thời của các thanh ghi
+tại cạnh xung nhịp.
+
+Đối với tín hiệu reset, thiết kế sử dụng reset đồng bộ,
+tích cực ở mức thấp (\texttt{resetn}).
+Điều này có nghĩa là các thanh ghi được đưa về trạng thái ban đầu
+tại cạnh lên của xung nhịp khi tín hiệu reset ở mức 0.
+Cách sử dụng này cũng phù hợp với tín hiệu reset
+\texttt{ARESETn} trong giao thức AXI.
+
+\subsection{Phép cộng, phép so sánh và chuỗi nhớ}
+
+Trong đề tài, các phép toán số học như
+phép cộng 64 bit và phép so sánh hai số 32 bit
+để thực hiện chức năng xử lý dữ liệu.
+
+Khi tổng hợp thiết kế trên FPGA, các phép toán này
+được công cụ tổng hợp chuyển thành các tài nguyên phần cứng
+phù hợp. Đối với FPGA Xilinx sử dụng kiến trúc slice
+có phần tử \texttt{CARRY4}, các phép cộng và so sánh
+có thể tận dụng chuỗi nhớ (carry chain)
+để tăng tốc độ thực hiện.
+
+Tuy nhiên, khi số bit của phép toán tăng lên,
+độ trễ của đường truyền tín hiệu cũng có thể tăng theo.
+Vì vậy, cần xem xét độ trễ này khi lựa chọn
+tần số hoạt động cho hệ thống.
+
+Trong thiết kế này, xung nhịp hệ thống được đặt ở mức
+50\,MHz, tương ứng với chu kỳ 20\,ns.
+Với tần số này, các phép toán được thực hiện
+trực tiếp mà chưa bổ sung thêm các tầng pipeline.
+
+Khả năng đáp ứng yêu cầu thời gian của thiết kế
+sẽ được đánh giá thông qua kết quả phân tích thời gian
+sau quá trình tổng hợp và triển khai ở Chương~3.
+
+\subsection{Ràng buộc thời gian: setup, hold và slack}
+
+Một vấn đề quan trọng khi thiết kế mạch đồng bộ
+là đảm bảo dữ liệu được truyền giữa các thanh ghi
+đúng thời điểm.
+
+Để một flip-flop nhận dữ liệu chính xác,
+tín hiệu tại đầu vào D phải ổn định
+trước cạnh xung nhịp một khoảng thời gian nhất định,
+gọi là thời gian setup.
+Đồng thời, dữ liệu cũng phải tiếp tục được giữ ổn định
+sau cạnh xung nhịp trong một khoảng thời gian,
+gọi là thời gian hold.
+
+Trong quá trình phân tích thời gian,
+công cụ thiết kế sử dụng giá trị slack
+để đánh giá khả năng đáp ứng các yêu cầu này.
+
+Đối với một đường truyền thanh ghi đến thanh ghi
+trong trường hợp đơn giản, bỏ qua độ lệch xung nhịp
+và các yếu tố hiệu chỉnh khác,
+setup slack có thể được biểu diễn như sau:
+
+\begin{equation}
+\text{Setup slack}
+=
+T_{clk}
+-
+(t_{clk\to q}
++
+t_{logic}
++
+t_{route}
++
+t_{setup})
+\end{equation}
+
+Trong đó:
+\begin{itemize}
+    \item $T_{clk}$: chu kỳ xung nhịp;
+    \item $t_{clk\to q}$: thời gian từ cạnh xung nhịp
+    đến khi đầu ra Q của flip-flop thay đổi;
+    \item $t_{logic}$: độ trễ của mạch logic tổ hợp;
+    \item $t_{route}$: độ trễ trên đường kết nối;
+    \item $t_{setup}$: thời gian setup của flip-flop.
+\end{itemize}
+
+Tương tự, hold slack trong trường hợp đơn giản
+có thể được xác định theo công thức:
+
+\begin{equation}
+\text{Hold slack}
+=
+t_{clk\to q}
++
+t_{logic}
++
+t_{route}
+-
+t_{hold}
+\end{equation}
+
+Trong báo cáo phân tích thời gian, hai thông số
+chính được quan tâm là:
+
+\begin{itemize}
+    \item \textbf{WNS (Worst Negative Slack):}
+    giá trị setup slack nhỏ nhất trong các đường truyền
+    được phân tích.
+
+    \item \textbf{WHS (Worst Hold Slack):}
+    giá trị hold slack nhỏ nhất trong các đường truyền
+    được phân tích.
+\end{itemize}
+
+Nếu cả WNS và WHS đều không âm,
+các đường truyền được phân tích được xem là đáp ứng
+yêu cầu về setup và hold.
+Đây là những thông số dùng
+để kiểm tra khả năng hoạt động ổn định của thiết kế
+ở tần số xung nhịp đã lựa chọn.
+
+\subsection{Liên hệ giữa các miền xung nhịp}
+
+Trong hệ thống thực hiện, kit FPGA sử dụng
+nguồn xung nhịp đầu vào 100\,MHz tại chân \texttt{E3}.
+
+IP \texttt{Clocking Wizard} được dùng
+để tạo ra xung nhịp hệ thống 50\,MHz
+phục vụ cho hoạt động của các khối phần cứng.
+
+Bên cạnh các tín hiệu đồng bộ theo xung nhịp hệ thống,
+mạch còn có một số tín hiệu đến từ bên ngoài FPGA,
+chẳng hạn như nút reset và tín hiệu UART RX.
+
+Do các tín hiệu này không nhất thiết thay đổi
+đúng theo cạnh xung nhịp hệ thống,
+nên cần có biện pháp xử lý phù hợp
+để hạn chế hiện tượng metastability.
+
+Đối với tín hiệu đầu vào bất đồng bộ,
+một phương pháp thường được sử dụng
+là đưa tín hiệu qua hai flip-flop mắc nối tiếp
+trước khi sử dụng trong mạch đồng bộ.
+
+Ngoài ra, khi thiết lập ràng buộc thời gian,
+cần xác định đúng các đường truyền bất đồng bộ
+để tránh việc công cụ phân tích thời gian
+đánh giá không phù hợp.
+Việc khai báo \texttt{false path}, nếu cần thiết,
+phải đi kèm với phương án đồng bộ hóa tín hiệu
+trong thiết kế phần cứng.
+
+
+%==============================================================================
+\section{Vi xử lý mềm MicroBlaze và hệ thống trên chip}
+
+Trong đề tài này, vi xử lý mềm
+\textbf{MicroBlaze}~\cite{mb} được sử dụng
+để điều khiển hoạt động của hệ thống
+và giao tiếp với các khối phần cứng được thiết kế trên FPGA.
+
+MicroBlaze là bộ vi xử lý 32 bit
+theo kiến trúc RISC Harvard,
+được AMD/Xilinx cung cấp dưới dạng IP Core.
+Khác với vi xử lý vật lý được chế tạo sẵn,
+MicroBlaze được xây dựng từ các tài nguyên logic
+có sẵn bên trong FPGA, chẳng hạn như LUT và flip-flop.
+
+Việc sử dụng MicroBlaze cho phép
+kết hợp phần mềm viết bằng ngôn ngữ C
+với các khối xử lý phần cứng tự thiết kế.
+
+Trong hệ thống, MicroBlaze sử dụng hai giao diện chính
+để truy cập bộ nhớ và các thiết bị ngoại vi:
+
+\begin{itemize}
+    \item \textbf{LMB (Local Memory Bus):}
+    bao gồm hai giao diện \texttt{ILMB} và \texttt{DLMB},
+    lần lượt phục vụ việc truy cập lệnh và dữ liệu.
+    Hai giao diện này được kết nối đến bộ nhớ BRAM nội bộ
+    có dung lượng 64\,KiB, giúp vi xử lý truy cập
+    bộ nhớ với độ trễ thấp.
+
+    \item \textbf{AXI4-Lite Master:}
+    thông qua giao diện \texttt{M\_AXI\_DP},
+    MicroBlaze kết nối với \texttt{AXI Interconnect}
+    để giao tiếp với các thiết bị ngoại vi,
+    bao gồm AXI UART Lite và IP xử lý dữ liệu
+    tự thiết kế (\mm{}).
+\end{itemize}
+
+Để phần mềm có thể điều khiển các khối phần cứng,
+thiết kế sử dụng phương pháp truy cập ngoại vi
+thông qua địa chỉ bộ nhớ
+(Memory-Mapped I/O, viết tắt là MMIO).
+
+Theo phương pháp này, mỗi thanh ghi của ngoại vi
+được gán một địa chỉ xác định trong không gian địa chỉ
+của vi xử lý.
+
+Trong chương trình C, các hàm
+\texttt{Xil\_Out32()} và \texttt{Xil\_In32()}
+được cung cấp trong thư viện BSP
+để ghi và đọc dữ liệu từ các thanh ghi này.
+
+Ví dụ, khi chương trình thực hiện lệnh ghi dữ liệu
+vào địa chỉ của \mm{},
+MicroBlaze sẽ tạo ra giao dịch ghi AXI4-Lite
+để truyền dữ liệu đến IP tương ứng.
+
+Bên cạnh đó, khối phần cứng tự thiết kế được đóng gói thành IP Core.
+
+IP Core có thể hiểu là một khối phần cứng
+được xây dựng với các giao diện và tham số xác định,
+cho phép tái sử dụng và tích hợp vào những hệ thống khác.
+
+Trong Vivado, công cụ \texttt{IP Packager}
+được sử dụng để đóng gói IP.
+Quá trình này tạo ra các tệp mô tả cần thiết,
+trong đó có tệp \texttt{component.xml}.
+
+Sau khi đóng gói, IP tự thiết kế
+có thể được thêm vào thư viện IP
+và sử dụng trong môi trường
+\texttt{Block Design}~\cite{ipi}.
+
+Hệ thống được xây dựng bằng cách kết nối
+IP tự thiết kế với các IP có sẵn như:
+MicroBlaze, Local Memory, AXI Interconnect,
+AXI UART Lite, Clocking Wizard,
+Processor System Reset và MDM.
+
+
+%==============================================================================
+\section{Giao thức AMBA AXI4-Lite}
+
+Để MicroBlaze có thể giao tiếp với khối xử lý dữ liệu
+tự thiết kế, hệ thống sử dụng giao thức
+\textbf{AXI4-Lite}~\cite{axi}.
+
+AXI4-Lite là một phiên bản đơn giản của giao thức AXI4,
+thường được sử dụng để truy cập các thanh ghi
+điều khiển và trạng thái của thiết bị ngoại vi.
+
+So với AXI4 đầy đủ, AXI4-Lite không hỗ trợ
+truyền dữ liệu theo burst và không sử dụng ID giao dịch.
+Mỗi giao dịch chỉ thực hiện truyền một từ dữ liệu.
+
+Với đặc điểm này, AXI4-Lite phù hợp
+với yêu cầu của đề tài, vì MicroBlaze
+chủ yếu thực hiện ghi dữ liệu đầu vào
+và đọc kết quả xử lý từ các thanh ghi của IP.
+
+\subsection{Năm kênh truyền dữ liệu độc lập}
+
+Giao thức AXI4-Lite được chia thành năm kênh độc lập.
+Mỗi kênh sử dụng hai tín hiệu
+\texttt{VALID} và \texttt{READY}
+để xác định thời điểm truyền dữ liệu.
+
+Năm kênh của giao thức bao gồm:
+
+\begin{itemize}
+    \item \textbf{AW (Write Address):}
+    truyền địa chỉ cần ghi từ master đến slave.
+
+    \item \textbf{W (Write Data):}
+    truyền dữ liệu ghi và tín hiệu
+    xác định các byte hợp lệ.
+
+    \item \textbf{B (Write Response):}
+    trả về trạng thái của giao dịch ghi.
+
+    \item \textbf{AR (Read Address):}
+    truyền địa chỉ cần đọc từ master đến slave.
+
+    \item \textbf{R (Read Data):}
+    trả về dữ liệu đọc và trạng thái của giao dịch.
+\end{itemize}
+
+Trong hệ thống, MicroBlaze đóng vai trò master
+thông qua AXI Interconnect,
+còn \mm{} đóng vai trò slave.
+
+Mối liên hệ giữa năm kênh truyền dữ liệu
+được minh họa trong Hình~\ref{fig:axi5}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm]
+
+\node[
+    ipbox,
+    minimum width=2.8cm,
+    minimum height=4.6cm
+] (m) {
+    AXI4-Lite\\
+    Master\\[2pt]
+    \footnotesize
+    (MicroBlaze qua\\
+    Interconnect)
+};
+
+\node[
+    tealbox,
+    minimum width=2.8cm,
+    minimum height=4.6cm,
+    right=7.4cm of m
+] (s) {
+    \textbf{AXI4-Lite}\\
+    \textbf{Slave}\\[2pt]
+    \footnotesize
+    (\texttt{minmax\_ip})
+};
+
+\draw[arr]
+([yshift=1.7cm]m.east)
+--
+node[above,font=\footnotesize]
+{AW: awaddr, awvalid, awready}
+([yshift=1.7cm]s.west);
+
+\draw[arr]
+([yshift=0.85cm]m.east)
+--
+node[above,font=\footnotesize]
+{W: wdata, wstrb, wvalid, wready}
+([yshift=0.85cm]s.west);
+
+\draw[arr,color=teal!70!black]
+([yshift=0cm]s.west)
+--
+node[above,font=\footnotesize]
+{B: bresp, bvalid, bready}
+([yshift=0cm]m.east);
+
+\draw[arr]
+([yshift=-0.85cm]m.east)
+--
+node[above,font=\footnotesize]
+{AR: araddr, arvalid, arready}
+([yshift=-0.85cm]s.west);
+
+\draw[arr,color=teal!70!black]
+([yshift=-1.7cm]s.west)
+--
+node[above,font=\footnotesize]
+{R: rdata, rresp, rvalid, rready}
+([yshift=-1.7cm]m.east);
+
+\end{tikzpicture}
+
+\caption{Năm kênh truyền dữ liệu của giao thức AXI4-Lite
+giữa master và slave}
+\label{fig:axi5}
+\end{figure}
+
+
+\subsection{Cơ chế bắt tay VALID/READY}
+
+Trong giao thức AXI4-Lite,
+việc truyền dữ liệu được thực hiện
+thông qua cơ chế bắt tay
+(handshake) giữa hai tín hiệu
+\texttt{VALID} và \texttt{READY}.
+
+Một lần truyền dữ liệu được xem là hoàn tất
+tại cạnh lên của xung nhịp
+khi cả hai tín hiệu này cùng ở mức 1.
+
+Trong đó, \texttt{VALID} cho biết
+bên phát đã chuẩn bị dữ liệu hợp lệ,
+còn \texttt{READY} cho biết
+bên nhận đã sẵn sàng tiếp nhận dữ liệu.
+
+Khi tìm hiểu cơ chế này,
+cần lưu ý một số nguyên tắc sau:
+
+\begin{enumerate}
+    \item Khi bên phát đưa \texttt{VALID} lên mức 1,
+    tín hiệu này và dữ liệu đi kèm
+    phải được giữ ổn định cho đến khi
+    quá trình bắt tay hoàn tất.
+
+    \item Bên phát không được chờ
+    \texttt{READY} lên mức 1
+    rồi mới đưa \texttt{VALID} lên mức 1,
+    vì điều này có thể gây ra hiện tượng
+    chờ lẫn nhau giữa hai phía.
+
+    \item Bên nhận có thể điều khiển
+    tín hiệu \texttt{READY}
+    để tạm thời ngừng tiếp nhận dữ liệu
+    khi chưa sẵn sàng.
+\end{enumerate}
+
+Cơ chế bắt tay giúp việc truyền dữ liệu
+giữa các khối phần cứng diễn ra đúng thứ tự,
+ngay cả khi tốc độ xử lý của hai phía khác nhau.
+
+
+\subsection{Quá trình ghi và đọc dữ liệu}
+
+\textbf{Đối với giao dịch ghi:}
+
+Khi MicroBlaze cần ghi dữ liệu vào một thanh ghi
+của IP, địa chỉ ghi được truyền qua kênh \texttt{AW},
+trong khi dữ liệu được truyền qua kênh \texttt{W}.
+
+Do hai kênh hoạt động độc lập,
+địa chỉ và dữ liệu không bắt buộc
+phải xuất hiện trong cùng một chu kỳ xung nhịp.
+
+Vì vậy, phía slave cần tiếp nhận
+và lưu lại thông tin từ từng kênh.
+Khi đã nhận đủ địa chỉ và dữ liệu,
+slave mới thực hiện thao tác ghi một lần
+vào thanh ghi tương ứng.
+
+Sau khi xử lý, slave gửi phản hồi
+về master thông qua kênh \texttt{B}.
+
+Ngoài ra, tín hiệu \texttt{WSTRB[3:0]}
+được sử dụng để xác định
+những byte nào trong từ dữ liệu 32 bit
+được phép cập nhật.
+
+\textbf{Đối với giao dịch đọc:}
+
+Khi cần đọc dữ liệu từ IP,
+MicroBlaze gửi địa chỉ thanh ghi
+thông qua kênh \texttt{AR}.
+
+Sau khi nhận được yêu cầu,
+slave sẽ trả dữ liệu tương ứng
+và mã phản hồi thông qua kênh \texttt{R}.
+
+Thông qua hai loại giao dịch trên,
+chương trình C chạy trên MicroBlaze
+có thể điều khiển IP và đọc kết quả xử lý.
+
+
+\subsection{Mã phản hồi của giao thức}
+
+Trong AXI4-Lite, kết quả của giao dịch
+được thể hiện thông qua các tín hiệu
+\texttt{BRESP} đối với thao tác ghi
+và \texttt{RRESP} đối với thao tác đọc.
+
+Hai tín hiệu này đều có độ rộng 2 bit.
+
+Trong IP \mm{}, hai mã phản hồi
+được sử dụng là:
+
+\begin{itemize}
+    \item \texttt{2'b00} (OKAY):
+    giao dịch được thực hiện thành công.
+
+    \item \texttt{2'b10} (SLVERR):
+    slave phát hiện lỗi khi xử lý giao dịch,
+    chẳng hạn như truy cập địa chỉ không hợp lệ
+    hoặc ghi vào thanh ghi chỉ cho phép đọc.
+\end{itemize}
+
+Việc sử dụng mã phản hồi giúp phía phần mềm
+nhận biết được trạng thái của giao dịch
+và có hướng xử lý phù hợp khi xảy ra lỗi.
+
+
+\begin{table}[htbp]
+\centering
+
+\caption{Các tín hiệu AXI4-Lite của \mm{}
+với độ rộng địa chỉ 12 bit và dữ liệu 32 bit}
+\label{tab:axisig}
+
+\begin{tabularx}{\linewidth}{|l|l|Y|}
+\hline
+\textbf{Kênh} & \textbf{Tín hiệu} & \textbf{Chức năng} \\
+\hline
+
+Chung &
+\sig{s_axi_aclk},
+\sig{s_axi_aresetn} &
+Xung nhịp và tín hiệu reset đồng bộ,
+tích cực mức thấp \\ \hline
+
+AW &
+\sig{awaddr[11:0]},
+\sig{awprot},
+\sig{awvalid},
+\sig{awready} &
+Truyền địa chỉ ghi \\ \hline
+
+W &
+\sig{wdata[31:0]},
+\sig{wstrb[3:0]},
+\sig{wvalid},
+\sig{wready} &
+Truyền dữ liệu ghi và xác định byte hợp lệ \\ \hline
+
+B &
+\sig{bresp[1:0]},
+\sig{bvalid},
+\sig{bready} &
+Trả về kết quả giao dịch ghi \\ \hline
+
+AR &
+\sig{araddr[11:0]},
+\sig{arprot},
+\sig{arvalid},
+\sig{arready} &
+Truyền địa chỉ đọc \\ \hline
+
+R &
+\sig{rdata[31:0]},
+\sig{rresp[1:0]},
+\sig{rvalid},
+\sig{rready} &
+Trả về dữ liệu và kết quả giao dịch đọc \\ \hline
+
+\end{tabularx}
+\end{table}
+
+
+\subsection{Đọc dữ liệu có độ rộng lớn hơn 32 bit}
+\label{sub:torn}
+
+Trong thiết kế này,
+giao diện AXI4-Lite sử dụng bus dữ liệu 32 bit.
+Do đó, mỗi lần đọc chỉ có thể lấy được
+một từ dữ liệu 32 bit.
+
+Tuy nhiên, kết quả tổng SUM của khối xử lý
+có độ rộng 64 bit.
+Vì vậy, để đọc đầy đủ giá trị này,
+phần mềm cần thực hiện hai giao dịch:
+một lần đọc 32 bit thấp
+và một lần đọc 32 bit cao.
+
+Vấn đề có thể xảy ra nếu giá trị SUM
+tiếp tục thay đổi trong khoảng thời gian
+giữa hai lần đọc.
+
+Khi đó, hai phần dữ liệu mà phần mềm nhận được
+có thể thuộc về hai thời điểm khác nhau.
+Hiện tượng này được gọi là
+\emph{torn read}.
+
+Ví dụ, giả sử giá trị SUM thay đổi từ:
+
+\begin{center}
+\texttt{0x0000\_0000\_FFFF\_FFFF}
+\end{center}
+
+sang:
+
+\begin{center}
+\texttt{0x0000\_0001\_0000\_0000}
+\end{center}
+
+Nếu phần mềm đọc hai nửa dữ liệu
+ở hai thời điểm khác nhau,
+giá trị ghép lại có thể là:
+
+\begin{center}
+\texttt{0x0000\_0001\_FFFF\_FFFF}
+\end{center}
+
+hoặc:
+
+\begin{center}
+\texttt{0x0000\_0000\_0000\_0000}
+\end{center}
+
+Cả hai kết quả đều không phản ánh
+đúng giá trị SUM tại một thời điểm xác định.
+
+Để khắc phục vấn đề này,
+ta sử dụng phương pháp chụp dữ liệu
+(snapshot).
+
+Theo phương pháp này,
+các giá trị cần đọc được lưu đồng thời
+vào một nhóm thanh ghi đệm.
+Sau đó, MicroBlaze thực hiện đọc dữ liệu
+từ các thanh ghi đệm thay vì đọc trực tiếp
+từ các thanh ghi đang thay đổi.
+
+Nhờ vậy, hai phần 32 bit của SUM
+được lấy từ cùng một thời điểm,
+giúp đảm bảo tính nhất quán của kết quả.
+
+Cách triển khai cụ thể của cơ chế snapshot
+sẽ được trình bày trong Chương~2.
+
+
+%==============================================================================
+\section{Truyền thông UART}
+
+Trong đề tài sử dụng giao tiếp UART
+(Universal Asynchronous Receiver/Transmitter)
+để truyền và nhận dữ liệu giữa hệ thống FPGA
+và máy tính.
+
+UART là phương thức truyền thông nối tiếp
+không đồng bộ.
+Điều này có nghĩa là phía truyền và phía nhận
+không sử dụng chung một đường xung nhịp,
+mà cần được cấu hình cùng tốc độ truyền,
+hay còn gọi là baud rate.
+
+Trong hệ thống, cấu hình UART 8N1 được sử dụng,
+bao gồm:
+
+\begin{itemize}
+    \item 1 bit bắt đầu (start bit), có giá trị 0;
+    \item 8 bit dữ liệu, truyền bit thấp nhất trước;
+    \item Không sử dụng bit kiểm tra chẵn lẻ;
+    \item 1 bit kết thúc (stop bit), có giá trị 1.
+\end{itemize}
+
+Như vậy, để truyền một byte dữ liệu 8 bit,
+UART cần truyền tổng cộng 10 bit,
+bao gồm cả bit bắt đầu và bit kết thúc.
+
+Với tốc độ truyền được cấu hình là
+115200 baud, thời gian cần thiết
+để truyền một byte được tính như sau:
+
+\begin{equation}
+t_{byte}
+=
+\frac{10}{115200}
+\approx
+86{,}8\ \mu s
+\end{equation}
+
+Từ đó, thông lượng dữ liệu tối đa
+trong điều kiện lý tưởng là:
+
+\begin{equation}
+R_{UART}
+=
+\frac{115200}{10}
+=
+11520\ \text{byte/s}
+\end{equation}
+
+Có thể thấy tốc độ truyền UART
+thấp hơn nhiều so với tốc độ hoạt động
+của khối xử lý dữ liệu trên FPGA.
+
+Vì vậy, trong đề tài này,
+UART không được dùng
+để truyền liên tục toàn bộ dữ liệu
+được xử lý bên trong phần cứng.
+
+Thay vào đó, UART được sử dụng
+làm giao diện giao tiếp với người dùng,
+phục vụ việc gửi lệnh điều khiển
+và hiển thị các kết quả cần thiết
+trên máy tính.
+
+Trên kit FPGA, tín hiệu UART
+được kết nối với máy tính
+thông qua chip chuyển đổi USB--UART.
+Nhờ đó, máy tính có thể nhận diện
+thiết bị dưới dạng một cổng COM ảo.
+
+Trong thiết kế phần cứng,
+IP \textbf{AXI UART Lite}~\cite{uartlite} được sử dụng
+để thực hiện chức năng truyền nhận UART.
+
+IP này được kết nối với MicroBlaze
+thông qua AXI Interconnect,
+cho phép chương trình C
+gửi và nhận dữ liệu UART
+bằng cách truy cập các thanh ghi
+điều khiển và dữ liệu của ngoại vi.
+
+%==============================================================================
+\section{Quy trình thiết kế và công cụ}
+
+Quy trình tổng thể từ mô tả đến chạy thật gồm các bước (Hình~\ref{fig:flow-theory}): viết RTL, mô phỏng hành vi (Vivado XSim), đóng gói IP, tích hợp Block Design, tổng hợp (synthesis), triển khai (placement/routing), sinh bitstream và XSA; sau đó Vitis dùng XSA để tạo platform/BSP, biên dịch chương trình C thành tệp ELF; công cụ \texttt{updatemem} ghép ELF vào bitstream, hoặc ELF được nạp qua JTAG sau khi cấu hình FPGA.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=7mm and 6mm]
+  \node[box] (rtl) {RTL\\Verilog};
+  \node[box,right=of rtl] (sim) {Mô phỏng\\XSim};
+  \node[box,right=of sim] (pack) {Đóng gói\\IP};
+  \node[box,right=of pack] (bd) {Block\\Design};
+  \node[box,below=of bd] (syn) {Tổng hợp\\+ Triển khai};
+  \node[box,left=of syn] (bit) {Bitstream\\+ XSA};
+  \node[box,left=of bit] (vit) {Vitis\\ELF};
+  \node[box,left=of vit] (hw) {Nạp JTAG\\Chạy trên kit};
+  \draw[arr] (rtl)--(sim); \draw[arr] (sim)--(pack); \draw[arr] (pack)--(bd);
+  \draw[arr] (bd)--(syn); \draw[arr] (syn)--(bit); \draw[arr] (bit)--(vit); \draw[arr] (vit)--(hw);
+\end{tikzpicture}
+\caption{Quy trình thiết kế từ RTL đến chạy trên phần cứng thật}\label{fig:flow-theory}
+\end{figure}
+
+%==============================================================================
