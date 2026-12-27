@@ -1,6 +1,6 @@
-# Heavy local tool caches & generated workspaces (not pushed to GitHub)
-scripts/pydeps/
-scripts/tools/
+# Heavy local tool caches, automation scripts & generated workspaces (not pushed to GitHub)
+scripts/
+report/REVISION_SUMMARY.md
 vitis/workspace/
 vivado/package/
 results/

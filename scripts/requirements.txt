@@ -1,4 +1,0 @@
-PyMuPDF==2.2
-openpyxl==3.1.5
-matplotlib==3.11.2
-pyserial==3.5
